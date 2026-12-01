@@ -1890,6 +1890,7 @@ NEWS = {
   { "0.9.54", "A search with no results now says what the box covers. The Fishing alert boxes turn back on again." },
   { "0.9.55", "One Pop out puts your plan and shopping list on screen; right-click a heading to close it. Recipe tooltips show which of your alts know it or can learn it. Shopping lists offer \"AH or make\" for bolts and the like. The Yeti Skinner counts as a Skinning Knife." },
   { "0.9.56", "Craft queue: right-click a recipe, say how many, and its materials go on your goals list. Best crafts and the Market can count what you make at the vendor's price. Capped professions name the trainer for the next rank and the level you need." },
+  { "0.9.58", "Recipe tooltips at a vendor now list which of your characters know the recipe or can learn it, like they do in your bags. Craft queue materials show their names instead of item numbers." },
 }
 
 local function verNum(v)

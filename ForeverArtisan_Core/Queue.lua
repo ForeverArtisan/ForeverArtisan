@@ -128,6 +128,24 @@ local function SalePrice(id)
   return ok and type(p) == "number" and p > 0 and math.floor(p * AH_CUT) or nil
 end
 
+-- A material whose name wasn't loaded when the recipe was read ("item:12037", Mystery Meat): ask the
+-- game again, and redraw the goals window when it arrives (0.9.58; Kerry's Cooking queue screenshot)
+local function MatName(id, name)
+  if type(name) == "string" and not name:find("^item[: ]%d+$") then return name end
+  local f = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+  local ok, n = pcall(f or function() end, id)
+  if ok and type(n) == "string" and n ~= "" then return n end
+  if FA.WaitForItem then pcall(FA.WaitForItem, id) end
+  return name
+end
+Q._MatName = MatName
+if FA.PriceWatchers then
+  table.insert(FA.PriceWatchers, function()
+    local q = ForeverArtisanSettings and ForeverArtisanSettings.queue
+    if q and next(S()) and FA.Track and FA.Track.Refresh then FA.Track.Refresh() end
+  end)
+end
+
 ---------------------------------------------------------------- AH or make
 -- Each crafting module hands over its recipes; a material one of your learned recipes makes from plain
 -- materials (Bolt of Woolen Cloth from Wool Cloth) gets "AH or make", like the plan's shopping lists.
@@ -172,7 +190,7 @@ function Q.Groups()
     end
     local mats, makes = {}, Makers(prof)
     for _, id in ipairs(order) do
-      local m = { id = id, name = names[id], need = need[id] }
+      local m = { id = id, name = MatName(id, names[id]), need = need[id] }
       local r = makes[id]
       if r then
         local from = {}

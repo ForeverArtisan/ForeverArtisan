@@ -999,9 +999,12 @@ local function RecipeNameFromItem(name)
   end
 end
 
-local function ItemTip(tt)
+local function ItemTip(tt, mlink)
   if not db or db.settings.tooltips == false or not ForeverArtisan.TipOn("prof") or not tt or tt.faBsDone then return end
   local name, link = tt:GetItem()
+  -- a vendor's item: the merchant hook below hands over its link (0.9.57; a player: the alts line
+  -- "doesn't seem to show up when the recipe is for sale on a vendor")
+  if mlink then link = link or mlink; name = name or mlink:match("%[(.-)%]") end
   local id = link and tonumber(link:match("item:(%d+)"))
   if not id then return end
   -- most items are nothing to us: check the cheap lookups before reading the skill
@@ -1068,6 +1071,13 @@ local function HookTooltips()
     end
   end
   GameTooltip:HookScript("OnTooltipCleared", clear)
+  -- a vendor's window: run once more with the item's link, in case the tooltip didn't hand one over
+  if hooksecurefunc and GameTooltip.SetMerchantItem then
+    hooksecurefunc(GameTooltip, "SetMerchantItem", function(self, i)
+      local l = GetMerchantItemLink and GetMerchantItemLink(i)
+      if l then pcall(ItemTip, self, l) end
+    end)
+  end
   ItemRefTooltip:HookScript("OnTooltipCleared", clear)
 end
 

@@ -1,5 +1,9 @@
 # ForeverArtisan changelog
 
+## 0.9.58 (2026-12-01)
+- Fixed: a craft queue material could show as "item:12037" instead of its name (Mystery Meat) when the game hadn't loaded it yet. It shows the name now, and fills it in as soon as the game knows it.
+- Fixed: the recipe tooltip line listing which of your characters know a recipe, or can learn it, didn't show on a vendor's window. It shows there now too. Thanks to the player who asked.
+
 ## 0.9.56 (2026-11-28)
 - Added: right-click a recipe you don't know in the Recipe book to see where to get it in chat, with a waypoint to the trainer or vendor when there is one.
 - Changed: at a rank's cap, the empty Best crafts list names who to see for the next rank ("Train Expert: Josef Gregorian, Undercity."), with the level you need if you're short of it, like the main and Progress tabs.

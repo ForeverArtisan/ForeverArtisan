@@ -5307,6 +5307,21 @@ do -- 0.9.55: a recipe item lists your other characters: who knows it, who can l
   -- not a Tailoring pattern (a Leatherworking one): Tailoring says nothing
   _G.FATestRTextLeft2={GetText=function() return "Requires Leatherworking (100)" end}
   assert(tip("Pattern: Some Leather Thing")=="", "another profession's pattern: nothing from Tailoring")
+  -- 0.9.57: at a vendor the tooltip may not hand over the item; the merchant hook passes its link
+  _G.FATestRTextLeft2={GetText=function() return "Requires Tailoring (145)" end}
+  do
+    local lines={}
+    local tt={GetName=function() return "FATestR" end, NumLines=function() return 3 end,
+      GetItem=function() return nil, nil end,
+      AddLine=function(_,a) lines[#lines+1]=tostring(a) end, AddDoubleLine=function(_,a,b) lines[#lines+1]=tostring(a).." "..tostring(b) end,
+      Show=function() end, HookScript=function() end}
+    tl._ItemTip(tt, "|cffffffff|Hitem:7089::|h[Pattern: Azure Silk Hood]|h|r")
+    local v=table.concat(lines,"\n")
+    assert(v:find("Alta  |cff40ff40knows it",1,true), "vendor tooltip: alts listed: "..v)
+    local again=#lines
+    tl._ItemTip(tt, "|cffffffff|Hitem:7089::|h[Pattern: Azure Silk Hood]|h|r")
+    assert(#lines==again, "once per tooltip, not twice")
+  end
   _G.FATestRTextLeft2=nil
   for k in pairs(db.chars) do db.chars[k]=nil end for k,v in pairs(saveChars) do db.chars[k]=v end
   for k in pairs(acct) do acct[k]=nil end for k,v in pairs(saveAcct) do acct[k]=v end
@@ -5690,5 +5705,25 @@ do
   assert(all:find("Not found yet",1,true) and wp==nil, "unknown source: says so, no waypoint")
   V.hitsForLink, V.waypoint, FA.Printer = oH, oW, oP
   print("0.9.56 recipe where in chat ok")
+end
+-- 0.9.58: a queue material saved as "item:12037" shows its real name once the game knows it
+do
+  local FA=ForeverArtisan
+  local Q=FA.Queue
+  local oGI, oCI = GetItemInfo, C_Item
+  C_Item=nil
+  GetItemInfo=function(id) if id==12037 then return "Mystery Meat" end end
+  assert(Q._MatName(12037, "item:12037")=="Mystery Meat", "resolved")
+  assert(Q._MatName(12037, "Hot Spices")=="Hot Spices", "a real name stays")
+  GetItemInfo=function() return nil end
+  assert(Q._MatName(99999, "item:99999")=="item:99999", "not loaded yet: as before")
+  for p in pairs(Q._S()) do Q._S()[p]=nil end
+  GetItemInfo=function(id) if id==12037 then return "Mystery Meat" end end
+  Q.Add("Cooking", { name="Carrion Surprise", itemId=12213, makes=1, reagents={{ id=12037, n=1, name="item:12037" }, { id=2678, n=1, name="Hot Spices" }} }, 100)
+  local g=Q.Groups()[1]
+  assert(g.mats[1].name=="Mystery Meat" and g.mats[2].name=="Hot Spices", "queue lines named: "..tostring(g.mats[1].name))
+  Q.Clear("Cooking")
+  GetItemInfo, C_Item = oGI, oCI
+  print("0.9.58 queue material names ok")
 end
 print("SUITE OK")
