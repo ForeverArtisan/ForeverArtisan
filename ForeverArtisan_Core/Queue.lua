@@ -102,11 +102,12 @@ do
   local ev = CreateFrame("Frame")
   pcall(ev.RegisterEvent, ev, "UNIT_SPELLCAST_SUCCEEDED")
   ev:SetScript("OnEvent", function(_, _, unit, _, spellId)
+    if FA.IsSecret and (FA.IsSecret(unit) or FA.IsSecret(spellId)) then return end
     if unit ~= "player" or not next(S()) then return end
-    if FA.IsSecret and FA.IsSecret(spellId) then return end
     local ok, n = pcall(SpellName, spellId)
     Q.Made(nil, ok and n or nil, spellId)
   end)
+  if FA.GuardEvents then FA.GuardEvents(ev) end
 end
 
 ---------------------------------------------------------------- what the goals window shows

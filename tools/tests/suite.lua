@@ -5726,4 +5726,27 @@ do
   GetItemInfo, C_Item = oGI, oCI
   print("0.9.58 queue material names ok")
 end
+-- 0.9.58: a secret chat line (CHAT_MSG_SYSTEM in a dungeon) is skipped, not read
+do
+  local FA=ForeverArtisan
+  local oIS, oRL = issecretvalue, FA.RecipeLearned
+  local line=(ERR_LEARN_RECIPE_S or "You have learned how to create a new item: %s."):format("Test Stew")
+  local got={}
+  FA.RecipeLearned=function(n) got[#got+1]=n end
+  local tried=0
+  for _,f in pairs(frames) do
+    local h=f.scripts and f.scripts.OnEvent
+    if h then
+      issecretvalue=function(v) return v==line end
+      pcall(h,f,"CHAT_MSG_SYSTEM",line)
+      issecretvalue=oIS
+      tried=tried+1
+    end
+  end
+  assert(tried>0 and #got==0, "secret line not read: "..table.concat(got,","))
+  for _,f in pairs(frames) do local h=f.scripts and f.scripts.OnEvent if h then pcall(h,f,"CHAT_MSG_SYSTEM",line) end end
+  assert(got[1]=="Test Stew", "a normal line still read")
+  FA.RecipeLearned=oRL
+  print("0.9.58 secret chat ok")
+end
 print("SUITE OK")

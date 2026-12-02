@@ -1,5 +1,8 @@
 # ForeverArtisan changelog
 
+## 0.9.59 (2026-12-01)
+- Fixed: a Lua error ("attempt to index local 'a' (a secret string value)") when the game hid a chat line, like when someone died in your group. ForeverArtisan skips those lines now.
+
 ## 0.9.58 (2026-12-01)
 - Fixed: a craft queue material could show as "item:12037" instead of its name (Mystery Meat) when the game hadn't loaded it yet. It shows the name now, and fills it in as soon as the game knows it.
 - Fixed: the recipe tooltip line listing which of your characters know a recipe, or can learn it, didn't show on a vendor's window. It shows there now too. Thanks to the player who asked.

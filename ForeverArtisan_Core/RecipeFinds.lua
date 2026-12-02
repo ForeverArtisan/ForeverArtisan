@@ -789,10 +789,15 @@ do
     if e == "NEW_RECIPE_LEARNED" then
       if type(a) == "number" then ForeverArtisan.RecipeLearned(nil, a) end
     elseif type(a) == "string" then
+      -- the game hides some chat text from addons (a secret string, in dungeons and on deaths): skip it
+      -- (0.9.58; Kerry's error: "attempt to index local 'a' (a secret string value)", RecipeFinds.lua:792)
+      if ForeverArtisan.IsSecret and ForeverArtisan.IsSecret(a) then return end
       local name = a:match(LearnPattern())
       if name then ForeverArtisan.RecipeLearned(name, nil) end
     end
   end)
+  -- hidden values: skip events that carry them, and drop their errors quietly (Core UI.lua)
+  if ForeverArtisan.GuardEvents then ForeverArtisan.GuardEvents(ev) end
 end
 
 ---------------------------------------------------------------- gathering tools
