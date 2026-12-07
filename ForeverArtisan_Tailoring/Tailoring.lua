@@ -728,6 +728,8 @@ function ns.Plan(target)
   end
 
   local shopping = {}
+  -- recipes to learn on the way (filled below; a tool you make adds its own line first, 0.9.60)
+  local trained = {}
   -- tools the planned crafts need (not stations): one each, kept in your bags
   local tools = {}
   local function NeedTools(r)
@@ -758,6 +760,15 @@ function ns.Plan(target)
         end
         shopping[#shopping + 1] = { name = t.name, need = 1, have = have, tool = true, make = mk and mk.name or nil,
           source = src }
+        -- a tool you make but haven't learned: its Train line too (0.9.60; Kerry, Enchanting plan to 150:
+        -- Runed Silver Rod 0 / 1 and nothing said to learn it)
+        local mt = mk and mk.train
+        if mt and not trained[mk.name] then
+          trained[mk.name] = true
+          shopping[#shopping + 1] = { name = "Train " .. mk.name, need = 1, have = 0, train = mt, price = mt.cost,
+            source = ("Learn it at %d from %s%s, to make the %s the plan needs."):format(mt.at, mt.who or "a trainer",
+              mt.cost and (" for " .. ForeverArtisan.Money(mt.cost)) or "", t.name) }
+        end
       end
     end
   end
@@ -766,7 +777,6 @@ function ns.Plan(target)
     for sr in pairs(st.sub or {}) do NeedTools(sr) end
   end
   -- recipes to learn on the way: one line each, with the trainer and what it costs
-  local trained = {}
   for _, st in ipairs(steps) do
     local t = st.train
     if t and not trained[st.r.name] then
@@ -858,6 +868,10 @@ function ns.Plan(target)
     for _, r in ipairs(cands) do if r.train then any = true end end
     if not any and ForeverArtisan.TrainHint then hint = ForeverArtisan.TrainHint(PROF, untrained) end
   end
+  -- not stuck, but recipes in this range aren't on any trainer list on file: say whose to open (0.9.60)
+  if not hint and ForeverArtisan.PlanGapHint then
+    hint = ForeverArtisan.PlanGapHint(PROF, recs, cands, skill, target, Skipped, ns.KnownTrainer, ns.RecipePrefixes)
+  end
   return steps, shopping, stuck, target, maxr, hint, ahead
 end
 
@@ -932,6 +946,8 @@ local function TrainerFor(rankName)
   if ForeverArtisan.RankTrainer then return ForeverArtisan.RankTrainer(PROF, rankName) end
 end
 ns.TrainerFor = TrainerFor
+-- the named trainer for a rank's cap (150 Expert, 225 Artisan), for the plan's gap hint (0.9.60)
+function ns.KnownTrainer(max) local k = KNOWN[Faction()]; return k and k[max] end
 
 function ns.SkillInfo()
   local rank, mod, max = Skill()

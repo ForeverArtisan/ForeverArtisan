@@ -504,6 +504,12 @@ function FA.RankTrainer(prof, rankName)
   if V.sortHits then all = V.sortHits(all) or all end
   local h = all[1]
   if h then return h.npc.n .. ", " .. (h.npc.s or h.npc.z or "?"), h.npc.seed, h.npc end
+  -- Still nobody: the nearest trainer of the profession you've met or passed who can teach it (0.9.60;
+  -- Kerry, Enchanting 75/75: it said "any Enchanting trainer" and named nobody). Journeyman: anyone but
+  -- a Junior or a lower title. Expert and up: only a trainer whose title shows it, never a guess.
+  local want = RANK_ORDER[rankName]
+  local npc = FA.NearestRankCapable and FA.NearestRankCapable(prof, rankName, want and want > 1)
+  if npc and npc.n then return npc.n .. ", " .. (npc.s or npc.z or "?"), npc.seed, npc end
 end
 
 -- The nearest trainer of a profession who can still teach a rank, when nobody lists it (0.9.56; Kerry,
@@ -512,15 +518,17 @@ end
 -- below the rank (a "Journeyman Leatherworker" teaches Apprentice, an "Expert Tailor" Journeyman).
 -- Gathering titles don't follow that ("Apprentice Herbalist" Faruza teaches Artisan): only rank words
 -- from Journeyman up count.
-function FA.TrainerCanTeach(npc, rankName)
+-- strict: the title has to show it (Expert and up from the main tabs, 0.9.60).
+function FA.TrainerCanTeach(npc, rankName, strict)
   local t = npc and type(npc.t) == "string" and npc.t or ""
   if t:find("^Junior ") then return false end
   local tr = RANK_ORDER[t:match("^(%a+)") or ""]
   local want = RANK_ORDER[rankName]
   if tr and want and tr <= want then return false end
+  if strict and not tr then return false end
   return true
 end
-function FA.NearestRankCapable(prof, rankName)
+function FA.NearestRankCapable(prof, rankName, strict)
   local V = FA.Vendors
   local hits
   if V and V.trainers then
@@ -528,10 +536,10 @@ function FA.NearestRankCapable(prof, rankName)
   end
   if not hits then
     local ok, n = pcall(V and V.nearestTrainer or function() end, prof)
-    return ok and n and FA.TrainerCanTeach(n, rankName) and n or nil
+    return ok and n and FA.TrainerCanTeach(n, rankName, strict) and n or nil
   end
   for _, h in ipairs(hits) do
-    if h.npc and FA.TrainerCanTeach(h.npc, rankName) then return h.npc end
+    if h.npc and FA.TrainerCanTeach(h.npc, rankName, strict) then return h.npc end
   end
 end
 
@@ -572,7 +580,10 @@ function FA.NextRankNPC(spec, max)
     return npc, "Train " .. rank, rank
   end
   if max == 150 then
-    return FA.VendorNPC(spec.book.id, spec.book.name), "Buy " .. spec.book.name, rank
+    -- a seller you've met, else the known one for your faction (0.9.60: no waypoint at First Aid 150/150)
+    local fac = UnitFactionGroup and UnitFactionGroup("player")
+    local known = spec.book.seller and spec.book.seller[fac == "Alliance" and "Alliance" or "Horde"]
+    return FA.VendorNPC(spec.book.id, spec.book.name) or known, "Buy " .. spec.book.name, rank
   end
   local fac = UnitFactionGroup and UnitFactionGroup("player")
   local base = spec.quest[fac == "Alliance" and "Alliance" or "Horde"]

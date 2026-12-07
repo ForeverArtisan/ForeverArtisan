@@ -25,7 +25,11 @@ local PROFS = { "Alchemy", "Blacksmithing", "Cooking", "Enchanting", "Engineerin
 local BOTH = { ["Booty Bay"] = true, ["Ratchet"] = true, ["Gadgetzan"] = true, ["Everlook"] = true, ["Zephras Isle"] = true }
 local HORDE = { ["Orgrimmar"] = true, ["Undercity"] = true, ["Tirisfal Glades"] = true, ["Mulgore"] = true,
   ["Thunder Bluff"] = true, ["Durotar"] = true, ["The Barrens"] = true, ["Shadowprey Village"] = true,
-  ["Grom'gol Base Camp"] = true, ["Silverpine Forest"] = true }
+  ["Grom'gol Base Camp"] = true, ["Silverpine Forest"] = true,
+  -- Horde towns out in the world (0.9.60: Hgarth, the Expert Enchanting trainer, was left out)
+  ["Sun Rock Retreat"] = true, ["Tarren Mill"] = true, ["Hammerfall"] = true, ["Stonard"] = true,
+  ["Camp Mojache"] = true, ["Brackenwall Village"] = true, ["Camp Taurajo"] = true, ["The Sepulcher"] = true,
+  ["Kargath"] = true, ["Revantusk Village"] = true, ["Splintertree Post"] = true, ["Freewind Post"] = true }
 local ALLIANCE = { ["Stormwind City"] = true, ["Ironforge"] = true, ["Darnassus"] = true, ["Elwynn Forest"] = true,
   ["Dun Morogh"] = true, ["Teldrassil"] = true, ["Theramore Isle"] = true }
 

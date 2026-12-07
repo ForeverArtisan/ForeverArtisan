@@ -1,5 +1,14 @@
 # ForeverArtisan changelog
 
+## 0.9.60 (2026-12-07)
+- Changed: every crafting profession names its Expert and Artisan trainers on the main tab, with a Waypoint, instead of "a trainer titled...". Enchanting: Hgarth (Sun Rock Retreat) or Kitta Firewind (Elwynn Forest) for Expert, Annora (inside Uldaman) for Artisan, with the Waypoint on the back entrance in the eastern Badlands, the quickest way to her. Alchemy, Blacksmithing, Engineering and Leatherworking name theirs too.
+- Changed: at a Journeyman cap, the main tab names the nearest trainer you've met who can teach it, with a Waypoint, instead of "any trainer". For Expert and up it only names a trainer whose title shows they teach that rank.
+- Fixed: clicking a tool you make yourself on the shopping list, like the Runed Silver Rod, said no vendor sells it. It says how to make it now, and when you haven't learned it yet the list adds a line to train it, with the trainer and cost.
+- Fixed: leveling plans above Journeyman only used recipes you already knew, so Tailoring 150 to 225 planned Mageweave Bags and armor instead of the Expert trainer's recipes (Blacksmithing near 300 the same). The built-in trainer list now includes the Expert trainers we've opened (Tailoring up to 190, Enchanting up to 225), and when recipes in a plan's range aren't on any trainer list yet, the plan says whose list to open. Thanks to the player who reported it.
+- Fixed: Fishing kept setting the soft-target interact range back on every cast, fighting other addons that manage it. It now only raises those settings when they're too low for reel-in, and leaves one alone once another addon changes it. Thanks to the player who reported it.
+- Fixed: First Aid and Cooking at 150 had no waypoint to the Expert book until you had met its seller. They go to the seller now: Balai Lok'Wein (Brackenwall Village) or Deneb Walker (Stromgarde Keep) for First Aid, Wulan (Shadowprey Village) or Shandrina (Ashenvale) for the Expert Cookbook.
+- Fixed: the Alliance Alchemy Artisan trainer was listed as Ainethil, who teaches Expert. It's Kylanna Windwhisper, Feathermoon Stronghold, Feralas.
+
 ## 0.9.59 (2026-12-01)
 - Fixed: a Lua error ("attempt to index local 'a' (a secret string value)") when the game hid a chat line, like when someone died in your group. ForeverArtisan skips those lines now.
 

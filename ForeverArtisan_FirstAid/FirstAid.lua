@@ -563,13 +563,13 @@ end
 local ADVICE = {
   Horde = {
     [75]  = "Journeyman: any First Aid trainer (needs 50). Arnok (Undercity), Rawrk (Orgrimmar), Pand Stonebinder (Thunder Bluff).",
-    [150] = "Expert: book 'Expert First Aid - Under Wraps' (needs 125). Balai Lok'Wein, Brackenwall Village, Dustwallow Marsh.",
+    [150] = "Expert: book 'Expert First Aid - Under Wraps' (needs 125, 1g). Balai Lok'Wein, Brackenwall Village, Dustwallow Marsh.",
     [225] = "Artisan: quest 'Triage' (needs 225, level 35). Doctor Gregory Victor, Hammerfall, Arathi Highlands.",
     [300] = "Top rank. Nothing left to train.",
   },
   Alliance = {
     [75]  = "Journeyman: any First Aid trainer (needs 50). Shaina Fuller (Stormwind), Nissa Firestone (Ironforge), Byancie (Darnassus).",
-    [150] = "Expert: book 'Expert First Aid - Under Wraps' (needs 125). Deneb Walker, Stromgarde Keep, Arathi Highlands.",
+    [150] = "Expert: book 'Expert First Aid - Under Wraps' (needs 125, 1g). Deneb Walker, inside Stromgarde Keep, Arathi Highlands (hostile mobs in the keep).",
     [225] = "Artisan: quest 'Triage' (needs 225, level 35). Doctor Gustaf VanHowzen, Theramore Isle, Dustwallow Marsh.",
     [300] = "Top rank. Nothing left to train.",
   },
@@ -580,7 +580,10 @@ local function Faction()
 end
 
 -- the next rank's trainer, book seller or quest giver, for the Waypoint button (0.9.52)
-local NEXT_RANK = { prof = "First Aid", book = { id = 16084, name = "Expert First Aid - Under Wraps" },
+-- book sellers: the waypoint when you haven't met one (0.9.60; Kerry at 150/150: "first aid not showing trainer")
+local NEXT_RANK = { prof = "First Aid", book = { id = 16084, name = "Expert First Aid - Under Wraps",
+    seller = { Horde = { n = "Balai Lok'Wein", z = "Dustwallow Marsh", s = "Brackenwall Village", m = 1445, x = 36.4, y = 30.4 },
+               Alliance = { n = "Deneb Walker", z = "Arathi Highlands", s = "Stromgarde Keep", m = 1417, x = 27.1, y = 58.8 } } },
   quest = { Horde = { id = 12920, n = "Doctor Gregory Victor", z = "Arathi Highlands", s = "Hammerfall", m = 1417, x = 73.4, y = 36.8 },
             Alliance = { id = 12939, n = "Doctor Gustaf VanHowzen", z = "Dustwallow Marsh", s = "Theramore Isle", m = 1445, x = 67.8, y = 48.8 } } }
 ns.NEXT_RANK = NEXT_RANK

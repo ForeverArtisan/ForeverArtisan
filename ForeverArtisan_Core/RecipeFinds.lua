@@ -470,6 +470,55 @@ function ForeverArtisan.TrainHint(prof, unknown)
   return "Open a " .. prof .. " trainer's list once so plans can include recipes you can train there."
 end
 
+-- A plan that isn't stuck can still be poor: recipes that would skill you up in its range, but that
+-- no trainer list on file teaches, never make it in, so it leans on what you know (0.9.60; player
+-- report: Tailoring 150 to 225 planned Mageweave Bags and armor instead of the Expert trainer's
+-- recipes, and Blacksmithing near 300 the same). Says how many and whose list to open.
+-- known(max): the profession's named trainer for a rank's cap (150 Expert, 225 Artisan), or nil.
+local GAP_RANK = { { 75, "Journeyman", 75 }, { 150, "Expert", 150 }, { 225, "Artisan", 225 } }
+-- prefixes: the profession's recipe item prefixes; a recipe a vendor, drop or quest gives is left out
+-- (opening a trainer's list won't add it, so it doesn't count toward the hint).
+function ForeverArtisan.PlanGapHint(prof, recs, cands, from, to, skip, known, prefixes)
+  from, to = tonumber(from) or 1, tonumber(to)
+  if not (to and to > from) then return nil end
+  local inPlan = {}
+  for _, r in ipairs(cands or {}) do if r.name then inPlan[r.name] = true end end
+  local n, lo = 0, nil
+  for _, r in pairs(recs or {}) do
+    if type(r) == "table" and not r.learned and r.name and not inPlan[r.name] and type(r.reagents) == "table"
+      and #r.reagents > 0 and not ForeverArtisan.NotOnForever(r) and not (skip and skip(r)) then
+      local b = r.id and ForeverArtisan.RECIPE_BANDS and ForeverArtisan.RECIPE_BANDS[r.id]
+      local gray = (b and b[2]) or r.grayAt
+      local yellow = (b and b[1]) or (gray and gray - 40)
+      -- orange starts some way below yellow: it skills you up from about there until gray
+      local start = yellow and math.max(1, yellow - 25)
+      local other = false
+      if gray and start and gray > from and start < to and FA.RecipeWhere then
+        local ok, _, tag = pcall(FA.RecipeWhere, r.name, prefixes)
+        other = ok and (tag == "vendor" or tag == "drop" or tag == "quest")
+      end
+      if gray and start and gray > from and start < to and not other then
+        n = n + 1
+        local at = math.max(from, start)
+        if not lo or at < lo then lo = at end
+      end
+    end
+  end
+  if n == 0 then return nil end
+  local rank, cap = "Apprentice", nil
+  for _, g in ipairs(GAP_RANK) do if lo >= g[1] then rank, cap = g[2], g[3] end end
+  local who
+  local _, _, npc = ForeverArtisan.RankTrainer and ForeverArtisan.RankTrainer(prof, rank)
+  if not npc and known and cap then npc = known(cap) end
+  if npc and npc.n then who = npc.n .. "'s trainer list (" .. (npc.s or npc.z or "?") .. ")" end
+  -- a trainer you've opened before: their list may have been read at a lower skill (Expert and Artisan
+  -- trainers only show what you're close to), so open it again
+  local met = npc and npc.key and not npc.seed
+  return ("%d %s that could skill you up between %d and %d %s on any trainer list ForeverArtisan has, so this plan only uses what you know. Open %s%s (no need to learn anything) and plan again."):format(
+    n, n == 1 and "recipe" or "recipes", lo, to, n == 1 and "isn't" or "aren't",
+    who or ("the list of a trainer who teaches " .. rank .. " " .. prof), met and " again" or " once")
+end
+
 ---------------------------------------------------------------- recipe colors you've seen
 -- Forever only reports the skill where a recipe turns gray. RecipeBandsData.lua has the game's own
 -- yellow points; for a recipe it doesn't cover, yellow and green are guessed (40 and 20 below gray). Each time a crafting window shows a recipe's color we remember it at

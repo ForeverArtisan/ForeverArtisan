@@ -562,7 +562,7 @@ local ADVICE = {
   },
   Alliance = {
     [75]  = "Journeyman: any Cooking trainer (needs 50).",
-    [150] = "Expert: Expert Cookbook (needs 125). Alliance seller not logged in Forever yet.",
+    [150] = "Expert: Expert Cookbook (needs 125, 1g). Shandrina, Mystral Lake, Ashenvale.",
     [225] = "Artisan: quest from Dirge Quikcleave, Gadgetzan, Tanaris (needs 225 and level 35).",
     [300] = "Top rank. Nothing left to train.",
   },
@@ -573,7 +573,10 @@ local function Faction()
 end
 
 -- the next rank's trainer, book seller or quest giver, for the Waypoint button (0.9.52)
-local NEXT_RANK = { prof = "Cooking", book = { id = 16072, name = "Expert Cookbook" },
+-- book sellers: the waypoint when you haven't met one (0.9.60)
+local NEXT_RANK = { prof = "Cooking", book = { id = 16072, name = "Expert Cookbook",
+    seller = { Horde = { n = "Wulan", z = "Desolace", s = "Shadowprey Village", m = 1443, x = 26.2, y = 69.8 },
+               Alliance = { n = "Shandrina", z = "Ashenvale", s = "Mystral Lake", m = 1440, x = 49.6, y = 67.0 } } },
   quest = { Horde = { id = 8125, n = "Dirge Quikcleave", z = "Tanaris", s = "Gadgetzan", m = 1446, x = 52.6, y = 29.0 },
             Alliance = { id = 8125, n = "Dirge Quikcleave", z = "Tanaris", s = "Gadgetzan", m = 1446, x = 52.6, y = 29.0 } } }
 ns.NEXT_RANK = NEXT_RANK

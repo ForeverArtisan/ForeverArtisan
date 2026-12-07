@@ -728,6 +728,8 @@ function ns.Plan(target)
   end
 
   local shopping = {}
+  -- recipes to learn on the way (filled below; a tool you make adds its own line first, 0.9.60)
+  local trained = {}
   -- tools the planned crafts need (not stations): one each, kept in your bags
   local tools = {}
   local function NeedTools(r)
@@ -758,6 +760,15 @@ function ns.Plan(target)
         end
         shopping[#shopping + 1] = { name = t.name, need = 1, have = have, tool = true, make = mk and mk.name or nil,
           source = src }
+        -- a tool you make but haven't learned: its Train line too (0.9.60; Kerry, Enchanting plan to 150:
+        -- Runed Silver Rod 0 / 1 and nothing said to learn it)
+        local mt = mk and mk.train
+        if mt and not trained[mk.name] then
+          trained[mk.name] = true
+          shopping[#shopping + 1] = { name = "Train " .. mk.name, need = 1, have = 0, train = mt, price = mt.cost,
+            source = ("Learn it at %d from %s%s, to make the %s the plan needs."):format(mt.at, mt.who or "a trainer",
+              mt.cost and (" for " .. ForeverArtisan.Money(mt.cost)) or "", t.name) }
+        end
       end
     end
   end
@@ -766,7 +777,6 @@ function ns.Plan(target)
     for sr in pairs(st.sub or {}) do NeedTools(sr) end
   end
   -- recipes to learn on the way: one line each, with the trainer and what it costs
-  local trained = {}
   for _, st in ipairs(steps) do
     local t = st.train
     if t and not trained[st.r.name] then
@@ -858,6 +868,10 @@ function ns.Plan(target)
     for _, r in ipairs(cands) do if r.train then any = true end end
     if not any and ForeverArtisan.TrainHint then hint = ForeverArtisan.TrainHint(PROF, untrained) end
   end
+  -- not stuck, but recipes in this range aren't on any trainer list on file: say whose to open (0.9.60)
+  if not hint and ForeverArtisan.PlanGapHint then
+    hint = ForeverArtisan.PlanGapHint(PROF, recs, cands, skill, target, Skipped, ns.KnownTrainer, ns.RecipePrefixes)
+  end
   return steps, shopping, stuck, target, maxr, hint, ahead
 end
 
@@ -898,15 +912,27 @@ local RANK_AT = { [75] = { "Journeyman", 50, 10 }, [150] = { "Expert", 125, 20 }
 local ADVICE = {
   Horde = {
     [75]  = "Journeyman: any Blacksmithing trainer (needs 50, level 10).",
-    [150] = "Expert: a trainer titled Artisan Blacksmith (an Expert Blacksmith only teaches Journeyman). Needs 125, level 20.",
-    [225] = "Artisan: a trainer titled Master Blacksmith. Needs 200, level 35.",
+    [150] = "Expert: Saru Steelfury, Valley of Honor, Orgrimmar (needs 125, level 20).",
+    [225] = "Artisan: Brikk Keencraft, Booty Bay, Stranglethorn Vale (needs 200, level 35).",
     [300] = "Top rank. Nothing left to train.",
   },
   Alliance = {
     [75]  = "Journeyman: any Blacksmithing trainer (needs 50, level 10).",
-    [150] = "Expert: a trainer titled Artisan Blacksmith (an Expert Blacksmith only teaches Journeyman). Needs 125, level 20.",
-    [225] = "Artisan: a trainer titled Master Blacksmith. Needs 200, level 35.",
+    [150] = "Expert: Bengus Deepforge, The Great Forge, Ironforge (needs 125, level 20).",
+    [225] = "Artisan: Brikk Keencraft, Booty Bay, Stranglethorn Vale (needs 200, level 35).",
     [300] = "Top rank. Nothing left to train.",
+  },
+}
+-- Expert and Artisan Blacksmithing trainers in Forever (0.9.60; Kerry: "they should ALL name the trainers").
+-- Used when no trainer you've met or the built-in list teaches the rank, so the Waypoint works.
+local KNOWN = {
+  Horde = {
+    [150] = { n = "Saru Steelfury", s = "Valley of Honor", z = "Orgrimmar", m = 1454, x = 82.3, y = 23.0 },
+    [225] = { n = "Brikk Keencraft", s = "Booty Bay", z = "Stranglethorn Vale", m = 1434, x = 29.0, y = 75.6 },
+  },
+  Alliance = {
+    [150] = { n = "Bengus Deepforge", s = "The Great Forge", z = "Ironforge", m = 1455, x = 52.5, y = 41.5 },
+    [225] = { n = "Brikk Keencraft", s = "Booty Bay", z = "Stranglethorn Vale", m = 1434, x = 29.0, y = 75.6 },
   },
 }
 local function Faction()
@@ -919,6 +945,8 @@ local function TrainerFor(rankName)
   if ForeverArtisan.RankTrainer then return ForeverArtisan.RankTrainer(PROF, rankName) end
 end
 ns.TrainerFor = TrainerFor
+-- the named trainer for a rank's cap (150 Expert, 225 Artisan), for the plan's gap hint (0.9.60)
+function ns.KnownTrainer(max) local k = KNOWN[Faction()]; return k and k[max] end
 
 function ns.SkillInfo()
   local rank, mod, max = Skill()
@@ -930,6 +958,8 @@ function ns.SkillInfo()
   local next = max and RANK_AT[max]
   local met, seed, npc
   if next then met, seed, npc = TrainerFor(next[1]) end
+  -- nobody met or built in teaches it: the known Expert and Artisan trainers, so the Waypoint works
+  if next and not npc then npc = KNOWN[Faction()] and KNOWN[Faction()][max] end
   info.trainer, info.nextRank = npc, next and next[1]
   if met then
     info.advice = ("%s: %s, %s (needs %d, level %d)."):format(next[1], met,

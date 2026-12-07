@@ -279,6 +279,8 @@ local function BuildProgressPage(p)
       -- a Train line: waypoint to the trainer
       if d and d.waypoint and FA.Vendors and FA.Vendors.waypoint then FA.Vendors.waypoint(d.waypoint) return end
       if not (d and d.name) then return end
+      -- a tool you make (Runed Silver Rod): say how, not "no vendor sells it" (0.9.60)
+      if d.entry and d.entry.make then ns.say(d.name .. ": " .. (d.entry.source or ""):gsub("^Tool: ", "")) return end
       if FA.SearchAH and FA.SearchAH(d.name) then return end
       -- away from the Auction House: a waypoint to the cheapest vendor you've met who sells it
       local npc = FA.VendorNPC and FA.VendorNPC(d.id, d.name)
@@ -378,6 +380,8 @@ local function RefreshProgressPage(p)
     end
     unreachable = true
   end
+  -- the plan reaches the target, but only with what you know: whose trainer list would do better (0.9.60)
+  if hint and not (stuck and stuck < target) then notes[#notes + 1] = YELLOW .. hint .. "|r" end
   p.note:SetText(table.concat(notes, "\n"))
   if FA.PlanPop then FA.PlanPop.Set("Leatherworking", { rows = plan, target = target, rank = i.rank, max = i.max, note = p.note:GetText() }) end
   if unreachable then p.target:SetTextColor(1, .4, .4) else p.target:SetTextColor(1, 1, 1) end

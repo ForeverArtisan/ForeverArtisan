@@ -476,10 +476,39 @@ local function WantedCVars()
   return w
 end
 
+-- Sharing settings with other addons (0.9.60; a player's interact addon kept saying Fishing changed
+-- SoftTargetInteractRange back every cast). The soft-target settings only need to be at least what
+-- reel-in wants: a higher value someone else set is left as it is. And a setting another addon
+-- changes after we set it is theirs: Fishing stops touching it until you log in or /reload.
+local AT_LEAST = { SoftTargetInteract = true, SoftTargetInteractArc = true, SoftTargetInteractRange = true }
+local function Satisfied(k, cur, want)
+  if AT_LEAST[k] then
+    local a, b = tonumber(cur), tonumber(want)
+    if a and b then return a >= b end
+  end
+  return tostring(cur) == want
+end
+local yielded, yieldSaid = {}, false
+ns.EnvYielded = function(k) return yielded[k] or false end
+ns.EnvForget = function() yielded, yieldSaid = {}, false end -- (tests)
+
 local function RestoreEnv()
   if not db.envSaved then return end
-  for k, v in pairs(db.envSaved) do pcall(SetCVar, k, v) end
-  db.envSaved = nil
+  local set = db.envSet or {}
+  for k, v in pairs(db.envSaved) do
+    local cur = GetCVar and GetCVar(k)
+    -- still what we set (or saved by an older version that didn't note it): put yours back
+    if set[k] == nil or cur == nil or tostring(cur) == set[k] then
+      pcall(SetCVar, k, v)
+    else
+      yielded[k] = true
+      if AT_LEAST[k] and not yieldSaid then
+        yieldSaid = true
+        say("Another addon changed " .. k .. ". Fishing leaves it alone now, so reeling in with the same key may miss a far bobber. /reload to hand it back.")
+      end
+    end
+  end
+  db.envSaved, db.envSet = nil, nil
 end
 
 -- true when the pole is on but our fishing settings aren't (for example, gear still loading at login)
@@ -487,7 +516,7 @@ function ns.EnvMissing()
   if not PoleEquipped() then return false end
   for k, v in pairs(WantedCVars()) do
     local cur = GetCVar(k)
-    if cur ~= nil and tostring(cur) ~= v then return true end
+    if cur ~= nil and not yielded[k] and not Satisfied(k, cur, v) then return true end
   end
   return false
 end
@@ -495,11 +524,11 @@ end
 function ns.UpdateEnv()
   RestoreEnv()
   if not PoleEquipped() then return end
-  db.envSaved = {}
+  db.envSaved, db.envSet = {}, {}
   for k, v in pairs(WantedCVars()) do
     local cur = GetCVar(k)
-    if cur ~= nil then
-      db.envSaved[k] = cur
+    if cur ~= nil and not yielded[k] and not Satisfied(k, cur, v) then
+      db.envSaved[k], db.envSet[k] = cur, v
       pcall(SetCVar, k, v)
     end
   end

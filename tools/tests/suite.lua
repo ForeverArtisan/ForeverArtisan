@@ -681,6 +681,7 @@ do
     UnitName=function(u) if u=="softinteract" then return soft and "Fishing Bobber" or nil end return oUN(u) end
     fns.SetKey("key","PAD1") fns.SetKey("reelKey","PAD1") ForeverArtisanFishingDB.settings.padRecast=true
     cv.SoftTargetInteract, cv.SoftTargetInteractArc, cv.SoftTargetInteractRange = "0", "0", "10"  -- as if they never went on at login
+    ForeverArtisanFishingDB.envSaved, ForeverArtisanFishingDB.envSet = nil, nil -- (nothing of ours on yet)
     assert(fns.EnvMissing(), "settings off at login are noticed")
     evf.scripts.OnEvent(evf, "UNIT_SPELLCAST_CHANNEL_START", "player", nil, 7620)
     assert(cv.SoftTargetInteract=="3", "cast turns soft targeting on: "..cv.SoftTargetInteract)
@@ -876,6 +877,16 @@ do
   assert(rod and rod.make=="Runed Copper Rod" and rod.source:find("make it yourself from",1,true), "rod: make it: "..tostring(rod and rod.source))
   local crod for _,e in ipairs(rodShop) do if e.id==6217 then crod=e end end
   assert(crod and crod.need>=1, "the Copper Rod for it is on the list")
+  for _,e in ipairs(rodShop) do assert(e.name~="Train Runed Copper Rod", "known rod: no Train line") end
+  -- 0.9.60: a rod you still have to learn gets its Train line (Kerry, Runed Silver Rod 0 / 1 on the plan to 150)
+  local rrec=en.CharRec().recipes["Runed Copper Rod"]
+  if rrec then
+    rrec.train={ at=50, who="Godan", cost=500 }
+    local trodShop=select(2,en.Plan(70)) local tl2 for _,e in ipairs(trodShop) do if e.name=="Train Runed Copper Rod" then tl2=e end end
+    print("ROD TRAIN", tl2 and tl2.source)
+    assert(tl2 and tl2.train.at==50 and tl2.source:find("to make the Runed Copper Rod the plan needs",1,true), "rod to learn: Train line")
+    rrec.train=nil
+  end
   local _,esh=en.Plan(70)
   local dust for _,e in ipairs(esh) do if e.id==10940 then dust=e end end
   print("ENCH dust", dust and dust.need, dust and dust.source)
@@ -5748,5 +5759,148 @@ do
   assert(got[1]=="Test Stew", "a normal line still read")
   FA.RecipeLearned=oRL
   print("0.9.58 secret chat ok")
+end
+-- 0.9.60: nobody lists the rank: the nearest trainer you've met who can teach it, Journeyman only on a guess
+do
+  local FA=ForeverArtisan
+  local V=FA.Vendors
+  local oH, oS, oT = V.hitsForLink, V.sortHits, V.trainers
+  local junior={ n="Junior Kid", t="Junior Enchanting Trainer", s="Brill", z="Tirisfal Glades", m=1420, x=1, y=1, key="e1" }
+  local lavinia={ n="Lavinia Crowe", t="Enchanting Trainer", s="Magic Quarter", z="Undercity", m=1458, x=62, y=61, key="e2" }
+  V.hitsForLink=function() return {} end
+  V.sortHits=function(h) return h end
+  V.trainers=function(trade) if trade=="Enchanting" then return {{npc=junior},{npc=lavinia}} end return {} end
+  local where, _, npc = FA.RankTrainer("Enchanting", "Journeyman")
+  assert(npc==lavinia and where=="Lavinia Crowe, Magic Quarter", "Journeyman: nearest that can teach: "..tostring(where))
+  assert(select(3, FA.RankTrainer("Enchanting", "Expert"))==nil, "Expert: no title, no guess")
+  local oGP, oGPI = GetProfessions, GetProfessionInfo
+  GetProfessions=function() return nil,nil,nil,nil,nil,nil,7,nil end
+  GetProfessionInfo=function(i) if i==7 then return "Enchanting",1,75,75,0,0,333,0 end return oGPI(i) end
+  local inf=loadedFrames["ForeverArtisan_Enchanting"].ns.SkillInfo()
+  assert(inf.capped and inf.trainer==lavinia and inf.advice:find("Journeyman: Lavinia Crowe, Magic Quarter",1,true), "Enchanting 75/75: "..tostring(inf.advice))
+  GetProfessions, GetProfessionInfo = oGP, oGPI
+  V.hitsForLink, V.sortHits, V.trainers = oH, oS, oT
+  print("0.9.60 nearest trainer on the main tab ok")
+end
+-- 0.9.60: Enchanting 150/150 with only Godan <Expert Enchanter> met: Hgarth, with a waypoint
+do
+  local FA=ForeverArtisan
+  local V=FA.Vendors
+  local oH, oS, oT = V.hitsForLink, V.sortHits, V.trainers
+  local godan={ n="Godan", t="Expert Enchanter", s="The Drag", z="Orgrimmar", m=1454, x=53.7, y=38.5, key="g1" }
+  V.hitsForLink=function() return {} end
+  V.sortHits=function(h) return h end
+  V.trainers=function(trade) if trade=="Enchanting" then return {{npc=godan}} end return {} end
+  local oGP, oGPI = GetProfessions, GetProfessionInfo
+  GetProfessions=function() return nil,nil,nil,nil,nil,nil,7,nil end
+  GetProfessionInfo=function(i) if i==7 then return "Enchanting",1,150,150,0,0,333,0 end return oGPI(i) end
+  local inf=loadedFrames["ForeverArtisan_Enchanting"].ns.SkillInfo()
+  assert(inf.capped and inf.trainer and inf.trainer.n=="Hgarth" and inf.trainer.m==1442 and inf.advice:find("Hgarth, Sun Rock Retreat",1,true), "Enchanting 150/150: "..tostring(inf.advice))
+  GetProfessions, GetProfessionInfo = oGP, oGPI
+  V.hitsForLink, V.sortHits, V.trainers = oH, oS, oT
+  print("0.9.60 expert enchanting trainer ok")
+end
+-- 0.9.60: every crafting profession names its Expert and Artisan trainers, with a waypoint
+do
+  local FA=ForeverArtisan
+  local V=FA.Vendors
+  local oH, oS, oT = V.hitsForLink, V.sortHits, V.trainers
+  V.hitsForLink=function() return {} end
+  V.sortHits=function(h) return h end
+  V.trainers=function() return {} end
+  local oGP, oGPI = GetProfessions, GetProfessionInfo
+  local want={ Alchemy={"Doctor Herbert Halsey","Rogvar"}, Blacksmithing={"Saru Steelfury","Brikk Keencraft"},
+    Engineering={"Roxxik","Buzzek Bracketswing"}, Leatherworking={"Una","Hahrana Ironhide"},
+    Tailoring={"Josef Gregorian","Daryl Stack"}, Enchanting={"Hgarth","Annora"} }
+  for prof, names in pairs(want) do
+    for i, max in ipairs({150,225}) do
+      GetProfessions=function() return nil,nil,nil,nil,nil,nil,7,nil end
+      GetProfessionInfo=function(k) if k==7 then return prof,1,max,max,0,0,1,0 end return oGPI(k) end
+      local inf=loadedFrames["ForeverArtisan_"..prof].ns.SkillInfo()
+      if names[i] then
+        assert(inf.trainer and inf.trainer.n==names[i] and inf.trainer.m and inf.advice:find(names[i],1,true), prof.." "..max..": "..tostring(inf.advice))
+      else
+        assert(inf.advice:find("Annora",1,true), prof.." "..max..": "..tostring(inf.advice))
+      end
+      assert(not inf.advice:find("a trainer titled",1,true), prof.." "..max.." still generic")
+    end
+  end
+  GetProfessions, GetProfessionInfo = oGP, oGPI
+  V.hitsForLink, V.sortHits, V.trainers = oH, oS, oT
+  print("0.9.60 every profession names its trainers ok")
+end
+-- 0.9.60: First Aid and Cooking at 150/150 with no seller met: the known book seller, with a waypoint
+do
+  local FA=ForeverArtisan
+  local oV=FA.VendorNPC
+  FA.VendorNPC=function() return nil end
+  local oGP, oGPI = GetProfessions, GetProfessionInfo
+  for prof, who in pairs({ ["First Aid"]="Balai Lok'Wein", Cooking="Wulan" }) do
+    GetProfessions=function() return nil,nil,nil,nil,nil,6,nil,nil end
+    GetProfessionInfo=function(k) if k==6 then return prof,1,150,150,0,0,1,0 end return oGPI(k) end
+    local mod = prof=="First Aid" and "ForeverArtisan_FirstAid" or "ForeverArtisan_Cooking"
+    local inf=loadedFrames[mod].ns.SkillInfo()
+    assert(inf.capped and inf.trainer and inf.trainer.n==who and inf.trainer.m and inf.nextLabel:find("Buy",1,true), prof..": "..tostring(inf.trainer and inf.trainer.n))
+  end
+  GetProfessions, GetProfessionInfo = oGP, oGPI
+  FA.VendorNPC=oV
+  print("0.9.60 book sellers ok")
+end
+-- 0.9.60: the plan says whose trainer list to open when recipes in its range aren't on file
+do
+  local FA=ForeverArtisan
+  local V=FA.Vendors
+  local oH, oS, oT, oW = V.hitsForLink, V.sortHits, V.trainers, FA.RecipeWhere
+  V.hitsForLink=function() return {} end
+  V.sortHits=function(h) return h end
+  V.trainers=function() return {} end
+  FA.RecipeWhere=function(name) if name=="Sold Pattern" then return {}, "vendor" end return {}, nil end
+  local known=function(max) if max==150 then return { n="Josef Gregorian", s="Undercity" } end end
+  local A={ name="Known Thing", learned=true, grayAt=200, reagents={{id=1,n=1}} }
+  local recs={ ["Known Thing"]=A,
+    ["Bag Thing"]={ name="Bag Thing", learned=false, grayAt=220, reagents={{id=2,n=1}} },
+    ["Sold Pattern"]={ name="Sold Pattern", learned=false, grayAt=215, reagents={{id=3,n=1}} },
+    ["Old Thing"]={ name="Old Thing", learned=false, grayAt=120, reagents={{id=4,n=1}} } }
+  local h=FA.PlanGapHint("Tailoring", recs, {A}, 150, 225, nil, known, {"Pattern: "})
+  print("GAP", h)
+  assert(h and h:find("^1 recipe that could skill you up between 155 and 225 isn't",1) and h:find("Open Josef Gregorian's trainer list (Undercity) once",1,true), tostring(h))
+  assert(FA.PlanGapHint("Tailoring", recs, {A, recs["Bag Thing"]}, 150, 225, nil, known)==nil, "in the plan already: no hint")
+  assert(FA.PlanGapHint("Tailoring", recs, {A}, 225, 225, nil, known)==nil, "nothing to plan: no hint")
+  V.hitsForLink, V.sortHits, V.trainers, FA.RecipeWhere = oH, oS, oT, oW
+  -- the built-in trainer list now has Josef Gregorian's Tailoring recipes (rebuilt from live, 0.9.60)
+  local cdb=ForeverArtisanContactsDB; local oOff=cdb.settings.seedsOff
+  cdb.settings.seedsOff=nil; loadedFrames["ForeverArtisan_Contacts"].ns.OnContactsChanged()
+  local t=FA.TrainableRecipe("Tailoring", "Dreamweave Gloves")
+  cdb.settings.seedsOff=oOff; loadedFrames["ForeverArtisan_Contacts"].ns.OnContactsChanged()
+  print("SEED JOSEF", t and t.at, t and t.who)
+  assert(t and t.at==190 and t.who:find("Josef Gregorian",1,true), "built-in Josef: "..tostring(t and t.who))
+  print("0.9.60 plan gap hint ok")
+end
+-- 0.9.60: Fishing shares the soft-target settings with other addons instead of fighting over them
+do
+  local fns=loadedFrames["ForeverArtisan_Fishing"].ns
+  local st=ForeverArtisanFishingDB.settings
+  local oInv, oII, oCI, oCV, oSCV = GetInventoryItemID, GetItemInfoInstant, C_Item, GetCVar, SetCVar
+  local cv={SoftTargetInteract="3", SoftTargetInteractArc="2", SoftTargetInteractRange="45"}
+  GetCVar=function(k) if cv[k] then return cv[k] end return oCV(k) end
+  SetCVar=function(k,v) if cv[k] then cv[k]=v end end
+  GetInventoryItemID=function(_,slot) if slot==16 then return 6256 end end
+  local inst=function() return 6256,"","","INVTYPE_2HWEAPON",1,2,20 end
+  GetItemInfoInstant=inst C_Item={GetItemInfoInstant=inst, GetItemInfo=function() end}
+  local oSame, oSplash = st.reelSameKey, st.splash
+  st.reelSameKey=true; st.splash="off"
+  fns.RestoreEnv(); fns.EnvForget(); fns.UpdateEnv()
+  assert(cv.SoftTargetInteractRange=="45" and not fns.EnvMissing(), "another addon's higher range is left alone")
+  cv.SoftTargetInteractRange="10"; fns.UpdateEnv()
+  assert(cv.SoftTargetInteractRange=="30", "too short: raised for reel-in")
+  cv.SoftTargetInteractRange="12" -- another addon changes it after we did
+  fns.UpdateEnv()
+  assert(cv.SoftTargetInteractRange=="12" and fns.EnvYielded("SoftTargetInteractRange"), "theirs now: not set back")
+  assert(not fns.EnvMissing(), "no fight on the next cast")
+  fns.RestoreEnv()
+  assert(cv.SoftTargetInteractRange=="12", "pole off: their value stays")
+  st.reelSameKey, st.splash = oSame, oSplash
+  GetInventoryItemID, GetItemInfoInstant, C_Item, GetCVar, SetCVar = oInv, oII, oCI, oCV, oSCV
+  print("0.9.60 fishing shares soft target ok")
 end
 print("SUITE OK")

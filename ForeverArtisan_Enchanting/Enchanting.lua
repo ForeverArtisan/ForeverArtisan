@@ -731,6 +731,8 @@ function ns.Plan(target)
   end
 
   local shopping = {}
+  -- recipes to learn on the way (filled below; a tool you make adds its own line first, 0.9.60)
+  local trained = {}
   -- tools the planned crafts need (not stations): one each, kept in your bags
   local tools = {}
   local function NeedTools(r)
@@ -761,6 +763,15 @@ function ns.Plan(target)
         end
         shopping[#shopping + 1] = { name = t.name, need = 1, have = have, tool = true, make = mk and mk.name or nil,
           source = src }
+        -- a tool you make but haven't learned: its Train line too (0.9.60; Kerry, Enchanting plan to 150:
+        -- Runed Silver Rod 0 / 1 and nothing said to learn it)
+        local mt = mk and mk.train
+        if mt and not trained[mk.name] then
+          trained[mk.name] = true
+          shopping[#shopping + 1] = { name = "Train " .. mk.name, need = 1, have = 0, train = mt, price = mt.cost,
+            source = ("Learn it at %d from %s%s, to make the %s the plan needs."):format(mt.at, mt.who or "a trainer",
+              mt.cost and (" for " .. ForeverArtisan.Money(mt.cost)) or "", t.name) }
+        end
       end
     end
   end
@@ -769,7 +780,6 @@ function ns.Plan(target)
     for sr in pairs(st.sub or {}) do NeedTools(sr) end
   end
   -- recipes to learn on the way: one line each, with the trainer and what it costs
-  local trained = {}
   for _, st in ipairs(steps) do
     local t = st.train
     if t and not trained[st.r.name] then
@@ -861,6 +871,10 @@ function ns.Plan(target)
     for _, r in ipairs(cands) do if r.train then any = true end end
     if not any and ForeverArtisan.TrainHint then hint = ForeverArtisan.TrainHint(PROF, untrained) end
   end
+  -- not stuck, but recipes in this range aren't on any trainer list on file: say whose to open (0.9.60)
+  if not hint and ForeverArtisan.PlanGapHint then
+    hint = ForeverArtisan.PlanGapHint(PROF, recs, cands, skill, target, Skipped, ns.KnownTrainer, ns.RecipePrefixes)
+  end
   if not ahead then ns.lastShop = shopping end -- the Strange Dust tooltip reads it (Dust to Motes)
   return steps, shopping, stuck, target, maxr, hint, ahead
 end
@@ -902,16 +916,25 @@ local RANK_AT = { [75] = { "Journeyman", 50, 10 }, [150] = { "Expert", 125, 20 }
 local ADVICE = {
   Horde = {
     [75]  = "Journeyman: any Enchanting trainer (needs 50, level 10).",
-    [150] = "Expert: a trainer titled Artisan Enchanter (an Expert Enchanter only teaches Journeyman). Needs 125, level 20.",
-    [225] = "Artisan: a trainer titled Master Enchanter. Needs 200, level 35.",
+    [150] = "Expert: Hgarth, Sun Rock Retreat, Stonetalon Mountains, on the cliff above town (needs 125, level 20). Godan, Teg Dawnstrider and Lavinia Crowe only teach Journeyman.",
+    [225] = "Artisan: Annora, inside Uldaman. Fastest from the back entrance in the eastern Badlands: clear the scorpids in her room and she appears. Needs 200, level 35.",
     [300] = "Top rank. Nothing left to train.",
   },
   Alliance = {
     [75]  = "Journeyman: any Enchanting trainer (needs 50, level 10).",
-    [150] = "Expert: a trainer titled Artisan Enchanter (an Expert Enchanter only teaches Journeyman). Needs 125, level 20.",
-    [225] = "Artisan: a trainer titled Master Enchanter. Needs 200, level 35.",
+    [150] = "Expert: Kitta Firewind, Tower of Azora, Elwynn Forest, top floor (needs 125, level 20).",
+    [225] = "Artisan: Annora, inside Uldaman. Fastest from the back entrance in the eastern Badlands: clear the scorpids in her room and she appears. Needs 200, level 35.",
     [300] = "Top rank. Nothing left to train.",
   },
+}
+-- Expert Enchanting trainers in Forever (0.9.60; Kerry at 150/150: Godan <Expert Enchanter> only
+-- teaches Journeyman, and nothing named who does). Used when no trainer you've met teaches the rank.
+-- Artisan is Annora inside Uldaman, for both: the waypoint goes to the back entrance, the quickest way
+-- to her (0.9.60; Kerry at 225/225: "No route?").
+local ANNORA = { n = "Annora", s = "Uldaman, back entrance", z = "Badlands", m = 1418, x = 65.3, y = 42.6 }
+local KNOWN = {
+  Horde = { [150] = { n = "Hgarth", s = "Sun Rock Retreat", z = "Stonetalon Mountains", m = 1442, x = 49.2, y = 57.2 }, [225] = ANNORA },
+  Alliance = { [150] = { n = "Kitta Firewind", s = "Tower of Azora", z = "Elwynn Forest", m = 1429, x = 64.8, y = 70.6 }, [225] = ANNORA },
 }
 local function Faction()
   local f = UnitFactionGroup and UnitFactionGroup("player")
@@ -923,6 +946,8 @@ local function TrainerFor(rankName)
   if ForeverArtisan.RankTrainer then return ForeverArtisan.RankTrainer(PROF, rankName) end
 end
 ns.TrainerFor = TrainerFor
+-- the named trainer for a rank's cap (150 Expert, 225 Artisan), for the plan's gap hint (0.9.60)
+function ns.KnownTrainer(max) local k = KNOWN[Faction()]; return k and k[max] end
 
 function ns.SkillInfo()
   local rank, mod, max = Skill()
@@ -934,6 +959,8 @@ function ns.SkillInfo()
   local next = max and RANK_AT[max]
   local met, seed, npc
   if next then met, seed, npc = TrainerFor(next[1]) end
+  -- nobody met or built in teaches it: the known Expert trainer, so the Waypoint works
+  if next and not npc then npc = KNOWN[Faction()] and KNOWN[Faction()][max] end
   info.trainer, info.nextRank = npc, next and next[1]
   if met then
     info.advice = ("%s: %s, %s (needs %d, level %d)."):format(next[1], met,

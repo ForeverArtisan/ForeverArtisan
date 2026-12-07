@@ -1892,6 +1892,7 @@ NEWS = {
   { "0.9.56", "Craft queue: right-click a recipe, say how many, and its materials go on your goals list. Best crafts and the Market can count what you make at the vendor's price. Capped professions name the trainer for the next rank and the level you need." },
   { "0.9.58", "Recipe tooltips at a vendor now list which of your characters know the recipe or can learn it, like they do in your bags. Craft queue materials show their names instead of item numbers." },
   { "0.9.59", "Fixed a Lua error that popped up when players died near you, in battlegrounds, dungeons and groups." },
+  { "0.9.60", "Every crafting profession names the trainer for your next rank, with a Waypoint. Tools you make yourself, like the Runed Silver Rod, say how to make them, and the shopping list adds a line to learn them. Leveling plans use more trainer recipes, and say whose trainer list to open when they can't. Fishing no longer fights other addons over the soft-target setting." },
 }
 
 local function verNum(v)
