@@ -848,7 +848,6 @@ do
   assert(brac and brac.missing[1]=="Blacksmith Hammer" and brac.stations[1]=="Anvil", "tools read from requirements")
   COUNTS[2840]=nil
   run("FABS","next"); bs.OnChange()
-  bs.FreshPlan() -- (0.9.61: a plan keeps its picks; this one starts over)
   local _,bsh=bs.Plan(80)
   for _,e in ipairs(bsh) do print("   bs shop",e.name,e.need,e.source) end
   local bar,stone for _,e in ipairs(bsh) do if e.id==2840 then bar=e end if e.id==2835 then stone=e end end
@@ -6381,87 +6380,6 @@ do
   assert(T._WrapRows(100,316)==1 and T._WrapRows(316,316)==2 and T._WrapRows(560,316)==2 and T._WrapRows(700,316)==3 and T._WrapRows(nil,316)==1, "rows a note takes")
   print("0.9.61 goals note wraps ok")
 end
--- 0.9.61: every crafting profession: buying from the shopping list, in any pieces, never changes the plan
--- or what the list asks for (Kerry, Dec 11, after Engineering and then Alchemy moved: "Can you make sure
--- it's not doing this for all tradeskills?"). Recipes from the built-in lists, made-up prices and bags.
-do
-  local FA=ForeverArtisan
-  local seed=12345
-  local function rnd(n) seed=(seed*1103515245+12345)%2147483648 return seed%n end
-  local oPL,oIP=FA.ProfessionListLoaded,FA.ItemPrice
-  FA.ProfessionListLoaded=function() return false end
-  local report=os.getenv("FA_FUZZ_REPORT")
-  local fails,runs=0,0
-  local function snapshot(ns,target)
-    local st,sh=ns.Plan(target)
-    local n,need={},{}
-    for _,x in ipairs(st) do local k=x.crafts or x.cooks n[x.r.name]=(n[x.r.name] or 0)+k for sr,q in pairs(x.sub or {}) do n[sr.name]=(n[sr.name] or 0)+q end end
-    for _,e in ipairs(sh) do if e.id then need[e.id]=e.need end end
-    return n,need,sh
-  end
-  local function diff(a,b) for k,v in pairs(a) do if b[k]~=v then return tostring(k).." was "..tostring(v).." now "..tostring(b[k]) end end
-    for k,v in pairs(b) do if a[k]==nil then return tostring(k).." is new ("..tostring(v)..")" end end end
-  for _,m in ipairs({"Alchemy","Blacksmithing","Cooking","Enchanting","Engineering","FirstAid","Leatherworking","Tailoring"}) do
-    local ns=loadedFrames["ForeverArtisan_"..m].ns
-    local c=ns.CharRec()
-    local saved,savedPicks,savedSkill=c.recipes,c.planPicks,c.skill
-    for trial0=1,6*(tonumber(os.getenv('FA_FUZZ_PASSES')) or 1) do local trial=(trial0-1)%6+1
-      local live=ns.Skill()
-      local own=(m=="Cooking" or m=="FirstAid") and live
-      local start=own or ({1,1,40,90,150,210})[trial]
-      local recs,ids={},{}
-      for name,r in pairs(ns.SeedRecipes()) do
-        if (r.grayAt or 0)>start and r.reagents and #r.reagents>0 and rnd(10)<8 then
-          recs[name]={name=name,itemId=r.itemId,makes=r.makes,grayAt=r.grayAt,reagents=r.reagents,tools=nil,seen=r.seen,group=r.group,learned=true}
-          for _,g in ipairs(r.reagents) do if g.id then ids[g.id]=true end end
-          if r.itemId then ids[r.itemId]=true end
-        end
-      end
-      c.recipes=recs c.planPicks=nil if not own then c.skill=start end
-      local oc={} for id in pairs(ids) do oc[id]=COUNTS[id] COUNTS[id]=nil end
-      -- some trials start with things already in the bags (a gatherer's herbs, leftovers)
-      if trial%2==0 then for id in pairs(ids) do if rnd(6)==0 then COUNTS[id]=1+rnd(30) end end end
-      local salt=trial*31
-      if trial==6 then FA.ItemPrice=function() return nil end
-      else FA.ItemPrice=function(id) if type(id)~="number" then return nil end return 5+((id+salt)*7919)%97 end end
-      local target=math.min(300,start+60)
-      local n1,need1,sh=snapshot(ns,target)
-      if next(n1) then
-        runs=runs+1
-        local why
-        local n0,need0=snapshot(ns,target)
-        why=diff(n1,n0) or diff(need1,need0)
-        if why then why="planning twice: "..why end
-        local round=0
-        while not why and round<8 do
-          round=round+1
-          local bought=false
-          for _,e in ipairs(sh) do
-            local have=math.max(0,COUNTS[e.id or 0] or 0)
-            if e.id and not e.tool and not e.craft and (os.getenv('FA_FUZZ_ALT') or not e.alt) and e.need>(e.have or 0) and rnd(3)>0 then
-              local k=1+rnd(math.max(1,e.need-(e.have or 0)))
-              if round==8 then k=e.need+3 end
-              COUNTS[e.id]=have+k bought=true
-            end
-          end
-          local n2,need2,sh2=snapshot(ns,target)
-          why=diff(n1,n2) or diff(need1,need2)
-          if why then why="after buying (round "..round.."): "..why end
-          sh=sh2
-          if not bought and round<7 then round=7 end
-        end
-        if why then fails=fails+1 if report then print("FUZZ "..m.." trial "..trial.." from "..start..": "..why) else error(m.." trial "..trial.." from "..start..": "..why) end end
-      end
-      for id in pairs(ids) do COUNTS[id]=oc[id] end
-    end
-    c.recipes,c.planPicks,c.skill=saved,savedPicks,savedSkill
-  end
-  FA.ProfessionListLoaded,FA.ItemPrice=oPL,oIP
-  assert(runs>=30, "plans to check: "..runs)
-  if report then print("FUZZ fails "..fails.." of "..runs) end
-  assert(fails==0, fails.." plans moved")
-  print("0.9.61 buying never moves a plan, all professions ok")
-end
 -- 0.9.61: a recipe from the basics points to a trainer who takes beginners, not the nearer <Expert Alchemist>
 -- who turns them away (Kerry, Alchemy 15: "Sending me to dr marsh for training. He does not train")
 do
@@ -6508,11 +6426,6 @@ do
     local g=shop()
     if on then assert(g and #g.lines==1 and g.lines[1].id==990002 and g.lines[1].have==2 and g.lines[1].want==10, "the plan's next need shows")
     else assert(not g, "no plan on screen: a finished list stays finished") end
-    T.UntrackAll("Testplan") clock=clock+60
-    -- settings from before 0.9.61: the plan is out, Track all is off, nothing tracked. The list comes back.
-    T.Sync("Testplan", { {id=990002,name="Rootish",need=10,have=2} })
-    if on then assert(shop() and #shop().lines==1, "plan out, nothing tracked: the list follows it again")
-    else assert(not shop(), "no plan out: nothing joins") end
     T.UntrackAll("Testplan") clock=clock+60
   end
   FA.PlanPop.IsOn,GetTime=oIsOn,oGT COUNTS[990001],COUNTS[990002]=oa,ob
@@ -6568,12 +6481,11 @@ do
     if not live then c.skill=75 live=75 end
     ns.SetPlanTarget(live+25)
     assert(ns.PlanTarget()==live+25 and c.planTarget==live+25, m..": kept")
-    ns.FreshPlan() assert(ns.PlanTarget()==live+25, m..": a fresh plan keeps the target")
     ns.SetPlanTarget(live) assert(ns.PlanTarget()==nil and c.planTarget==nil, m..": reached: forgotten")
     c.skill,c.planTarget=sk,sp ForeverArtisan.ProfessionListLoaded=oPL
     local src=io.open("ForeverArtisan_"..m.."/UI.lua","rb"):read("*a")
     local _,n=src:gsub("view%.target or %(ns%.PlanTarget and ns%.PlanTarget%(%)%) or default","")
-    assert(n==2 and src:find("ns.SetPlanTarget(n)",1,true) and src:find("if again and ns.FreshPlan then",1,true), m..": the tab and the goals window use it")
+    assert(n==2 and src:find("ns.SetPlanTarget(n)",1,true), m..": the tab and the goals window use it")
   end
   print("0.9.61 plan target kept ok")
 end

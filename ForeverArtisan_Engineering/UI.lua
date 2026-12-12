@@ -251,9 +251,9 @@ local function BuildProgressPage(p)
   p.target = CreateFrame("EditBox", nil, p, "InputBoxTemplate")
   p.target:SetSize(46, 20); p.target:SetPoint("TOPLEFT", 120, -50)
   p.target:SetAutoFocus(false); p.target:SetNumeric(true); p.target:SetMaxLetters(3)
-  p.target:SetScript("OnEnterPressed", function(self) self:ClearFocus(); local n = tonumber(self:GetText()); local again = n ~= nil and n == view.shown; view.target = n; if ns.SetPlanTarget then ns.SetPlanTarget(n) end; view.planOff, view.shopOff = 0, 0; if again and ns.FreshPlan then ns.FreshPlan() end; ns.OnChange() end) -- a new number keeps the plan's picks; Enter on the same number starts over (0.9.61)
+  p.target:SetScript("OnEnterPressed", function(self) self:ClearFocus(); local n = tonumber(self:GetText()); view.target = n; if ns.SetPlanTarget then ns.SetPlanTarget(n) end; view.planOff, view.shopOff = 0, 0; ns.OnChange() end)
   p.target:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-  Text(p, "GameFontDisableSmall", "TOPLEFT", 176, -56):SetText("Enter on the same number: fresh plan")
+  Text(p, "GameFontDisableSmall", "TOPLEFT", 176, -56):SetText("type a skill and press Enter")
   -- cap / stuck notes sit right under the target box so the reason for a short plan is obvious
   p.note = Text(p, "GameFontHighlightSmall", "TOPLEFT", 20, -74); p.note:SetWidth(430); p.note:SetJustifyH("LEFT")
   -- the plan's rows sit in a box of their own, so a tall note can push them down
@@ -331,7 +331,7 @@ local function RefreshProgressPage(p)
   p.empty:SetText("")
   local default = ahead and 75 or math.min((i.max and i.max > i.rank) and i.max or (i.rank + 25), 300)
   local target = view.target or (ns.PlanTarget and ns.PlanTarget()) or default
-  view.shown = target; if not p.target:HasFocus() then p.target:SetText(tostring(target)) end
+  if not p.target:HasFocus() then p.target:SetText(tostring(target)) end
   local steps, shopping, stuck, _, _, hint, aheadInfo = ns.Plan(target)
   if aheadInfo and aheadInfo.none then
     Fill(p.planRows, {}, 0); Fill(p.shopRows, {}, 0); if p.trackAll then p.trackAll:Hide() end; p.note:SetText(""); p.cost:SetText(""); p.target:SetTextColor(1, 1, 1)

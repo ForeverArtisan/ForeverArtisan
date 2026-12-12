@@ -582,13 +582,6 @@ function ns.PlanTarget()
   if c and t and s then c.planTarget = nil end
 end
 
--- A plan keeps its picks while you buy for it (0.9.61). Pressing Enter in the "Plan to skill" box
--- forgets them, so the next plan starts from what you have and today's prices.
-function ns.FreshPlan()
-  local c = CharRec()
-  if c then c.planPicks = nil; c.planKnown = nil end
-end
-
 function ns.Plan(target)
   local skill = Skill()
   local recs, ahead = CharRec().recipes, nil
@@ -725,11 +718,7 @@ function ns.Plan(target)
 
   -- the last plan's picks, so buying its materials doesn't reshuffle it (0.9.51)
   local prevPicks, newPicks = (not ahead and CharRec().planPicks) or {}, {}
-  -- the recipes the last plan could use: one that's new since then may take a kept pick's place (0.9.61)
-  local known = (not ahead and CharRec().planKnown) or nil
-  local function IsNew(o) return known ~= nil and not known[o.r.name] end
   local steps, stuck = {}, nil
-  local atN = {}
   while math.floor(s) < target and total < PLAN_LIMIT do
     local at = math.floor(s)
     -- prefer the best skill-up chance, but favor recipes you can already make from your bags;
@@ -742,11 +731,8 @@ function ns.Plan(target)
         opts[#opts + 1] = { r = r, ch = ch, bag = canMake[r], mats = Cost(r), score = ch + (canMake[r] and 0.15 or 0) }
       end
     end
-    -- a level can take more than one craft (yellow recipes, two recipes taking turns): each keeps its own pick
-    atN[at] = (atN[at] or 0) + 1
-    local pk = atN[at] == 1 and at or (at .. "." .. atN[at])
-    local pick, rel, gap = ForeverArtisan.PickRecipe(opts, Money, prevPicks[pk], Market, prevPicks["r" .. pk], prevPicks["c" .. pk], IsNew)
-    if pick then newPicks[pk] = pick.r.name; newPicks["r" .. pk] = rel; newPicks["c" .. pk] = gap end
+    local pick = ForeverArtisan.PickRecipe(opts, Money, prevPicks[at], Market)
+    if pick then newPicks[at] = pick.r.name end
     if not pick then stuck = at; break end
     local best = pick.r
     if not cur or cur.r ~= best then
@@ -763,8 +749,6 @@ function ns.Plan(target)
   if not ahead then
     local c = CharRec(); c.planPicks = c.planPicks or {}
     for k, v in pairs(newPicks) do c.planPicks[k] = v end
-    c.planKnown = {}
-    for _, r in ipairs(cands) do c.planKnown[r.name] = true end
   end
 
   local shopping = {}

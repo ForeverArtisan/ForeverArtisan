@@ -161,10 +161,6 @@ end
 function T.Sync(prof, list)
   local s = S()
   local p = s.items[prof]
-  -- a plan popped out with nothing tracked: its list follows it again. Settings saved before 0.9.61
-  -- can have Track all off under a popped-out plan (it went off when the list emptied), which left
-  -- the plan on screen with no shopping list (Kerry, Dec 11: "They are not matching now")
-  if not p and not s.all[prof] and FA.PlanPop and FA.PlanPop.IsOn and FA.PlanPop.IsOn(prof) then s.all[prof] = true end
   if not p and not s.all[prof] then return end
   p = p or {}
   local seen = {}
@@ -835,7 +831,7 @@ function T.Replan()
   dirty = false
   local s = S()
   for prof, fn in pairs(planners) do
-    if s.items[prof] or s.all[prof] or (FA.PlanPop and FA.PlanPop.IsOn and FA.PlanPop.IsOn(prof)) then
+    if s.items[prof] or s.all[prof] then
       local ok, list = pcall(fn)
       if ok and type(list) == "table" then T.Sync(prof, list) end
     end

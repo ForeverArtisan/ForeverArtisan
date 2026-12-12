@@ -749,55 +749,17 @@ end
 -- price move, no longer reshuffles it (Kerry, Nov 22: "It said buy 30, I did, then it moved to 44.
 -- This looks really bad").
 local STEADY = 1.2
--- 0.9.61: the 0.9.51 rule compared the kept pick with the new one at market prices, but the pick may
--- have been made for another reason (herbs you already had, a tube the plan had just made), so the
--- check dropped it as soon as your bags changed what "best" was (Kerry, Dec 11, Engineering and then
--- Alchemy: "It did it again... Changed the Recipe"). Now each pick is remembered with how it stood
--- when it was made, and it stays until that changes:
---   wasRel: the cheapest recipe on offer at that skill, per skill point at market, divided by the
---           pick's own (1 = the pick was the cheapest; 0.5 = something cost half as much even then)
---   wasGap: how far its skill-up chance was below the best chance on offer
--- It moves only when something is now 20% cheaper against it than it was then, or its chance has
--- fallen 0.1 further behind. Neither depends on what is in your bags. A pick saved before 0.9.61
--- has no record: it stays, and how it stands now is recorded.
--- isNew(o): a recipe that wasn't among the plan's recipes last time (just learned, or a trainer's
--- list you've opened since) takes its place freely, so "open a trainer's list and plan again" works.
--- Returns the pick, then its rel (0 = no prices) and gap to save with it.
-function ForeverArtisan.PickRecipe(opts, money, prefer, market, wasRel, wasGap, isNew)
+function ForeverArtisan.PickRecipe(opts, money, prefer, market)
   local best = ForeverArtisan.PickRecipeRaw(opts, money)
-  if not best then return nil end
-  local price = market or money
-  local maxCh = 0
-  for _, o in ipairs(opts) do if o.ch > maxCh then maxCh = o.ch end end
-  -- how o stands now: rel (nil without prices), gap, its cost per point, the cheapest cost per point
-  local function Stand(o)
-    local mo = price and price(o.r)
-    if not (mo and mo > 0) then return nil, maxCh - o.ch end
-    local low
-    for _, x in ipairs(opts) do
-      local m = price(x.r)
-      if m then local v = m / x.ch; if not low or v < low then low = v end end
-    end
-    local per = mo / o.ch
-    return (low or per) / per, maxCh - o.ch, per, low or per
-  end
+  if not (best and prefer and best.r.name ~= prefer) then return best end
   local p
-  if prefer then for _, o in ipairs(opts) do if o.r.name == prefer then p = o; break end end end
-  if not p then
-    local rel, gap = Stand(best)
-    return best, rel or 0, gap
-  end
-  if wasRel and wasRel <= 0 then wasRel = nil end
-  local rel, gap, per, low = Stand(p)
-  local keep = true
-  if p ~= best then
-    if isNew and isNew(best) then keep = false end
-    if wasGap and gap > wasGap + 0.1 then keep = false end
-    if keep and wasRel and rel and per * wasRel > low * STEADY + 0.5 then keep = false end
-  end
-  if keep then return p, wasRel or rel or 0, wasGap or gap end
-  rel, gap = Stand(best)
-  return best, rel or 0, gap
+  for _, o in ipairs(opts) do if o.r.name == prefer then p = o end end
+  local price = market or money
+  if not p or p.ch < best.ch - 0.1 or not price then return best end
+  -- only when both have prices: without them the pick doesn't move with your purchases anyway
+  local mp, mb = price(p.r), price(best.r)
+  if not (mp and mb) or mp / p.ch > (mb / best.ch) * STEADY + 0.5 then return best end
+  return p
 end
 
 function ForeverArtisan.PickRecipeRaw(opts, money)
