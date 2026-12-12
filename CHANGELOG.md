@@ -1,6 +1,6 @@
 # ForeverArtisan changelog
 
-## 0.9.61 (unreleased)
+## 0.9.61 (2026-12-12)
 - Fixed: the skill you type in "Plan to skill" was forgotten on a /reload or relog, so the plan jumped to your rank's cap. After training Journeyman, a plan to 100 became a plan to 150 and the shopping list grew with it. The number you typed is kept for that character now, until you reach it or type another.
 - Fixed: on a Progress tab, a long note above the plan (capped at 75 plus the trainer-list note) ran over the first plan row. The plan and the shopping list move down to make room now, in all eight crafting professions.
 - Added: when you are capped, a popped-out plan on the goals window starts with the trainer for the next rank and where they are ("Train Journeyman: Doctor Marsh  The Apothecarium"). Click it for a waypoint.

@@ -1893,6 +1893,7 @@ NEWS = {
   { "0.9.58", "Recipe tooltips at a vendor now list which of your characters know the recipe or can learn it, like they do in your bags. Craft queue materials show their names instead of item numbers." },
   { "0.9.59", "Fixed a Lua error that popped up when players died near you, in battlegrounds, dungeons and groups." },
   { "0.9.60", "Every crafting profession names the trainer for your next rank, with a Waypoint. Tools you make yourself, like the Runed Silver Rod, say how to make them, and the shopping list adds a line to learn them. Leveling plans use more trainer recipes, and say whose trainer list to open when they can't. Fishing no longer fights other addons over the soft-target setting." },
+  { "0.9.61", "Leveling plans show one row when two recipes take turns, remember the skill you typed, and send beginners to a trainer who teaches the basics. The goals window counts your bags (bank noted), keeps following your plan and names your next trainer. Fishing: gold an hour per spot, and a warning when fish keep getting away." },
 }
 
 local function verNum(v)
