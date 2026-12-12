@@ -340,7 +340,7 @@ local function ScanModern()
       end
     end
     end
-    out[r.name] = r
+    if ForeverArtisan.KeepScanned then ForeverArtisan.KeepScanned(out, r) else out[r.name] = r end
   end
   return out
 end
@@ -370,7 +370,7 @@ local function ScanOld()
         local rl = GetTradeSkillReagentItemLink and GetTradeSkillReagentItemLink(i, j)
         r.reagents[#r.reagents + 1] = { id = rl and tonumber(rl:match("item:(%d+)")), n = cnt or 1, name = n }
       end
-      out[rname] = r
+      if ForeverArtisan.KeepScanned then ForeverArtisan.KeepScanned(out, r) else out[r.name] = r end
     end
   end
   return out
@@ -400,7 +400,7 @@ local function ScanCraft()
         local rl = GetCraftReagentItemLink and GetCraftReagentItemLink(i, j)
         r.reagents[#r.reagents + 1] = { id = rl and tonumber(rl:match("item:(%d+)")), n = cnt or 1, name = n }
       end
-      out[cname] = r
+      if ForeverArtisan.KeepScanned then ForeverArtisan.KeepScanned(out, r) else out[r.name] = r end
     end
   end
   return out
@@ -570,6 +570,28 @@ end
 -- Returns steps { r, crafts, from, to, sub = { [recipe] = n } },
 -- shopping { id, name, need, have, source, craft, via }, stuckAt, target, max
 local PLAN_LIMIT = 6000 -- crafts; stops a plan built on a nearly-gray recipe from running forever
+-- The skill typed in "Plan to skill" is kept for this character, so a /reload or training the next
+-- rank doesn't stretch the plan to the new cap (0.9.61; Kerry, Dec 11: planned to 100, trained
+-- Journeyman, reloaded, and the plan ran to 150: "it went from 4 to 40 ... before my eyes").
+-- Forgotten once you reach it.
+function ns.SetPlanTarget(n)
+  local c = CharRec()
+  if c then c.planTarget = tonumber(n) end
+end
+function ns.PlanTarget()
+  local c, s = CharRec(), Skill()
+  local t = c and tonumber(c.planTarget)
+  if t and s and t > s then return t end
+  if c and t and s then c.planTarget = nil end
+end
+
+-- A plan keeps its picks while you buy for it (0.9.61). Pressing Enter in the "Plan to skill" box
+-- forgets them, so the next plan starts from what you have and today's prices.
+function ns.FreshPlan()
+  local c = CharRec()
+  if c then c.planPicks = nil; c.planKnown = nil end
+end
+
 function ns.Plan(target)
   local skill = Skill()
   local recs, ahead = CharRec().recipes, nil
@@ -692,12 +714,25 @@ function ns.Plan(target)
     if ForeverArtisan.OwnedMoney then return ForeverArtisan.OwnedMoney(r, Have, makes, moneyMemo) end
     return ForeverArtisan.CraftMoney(r, makes, moneyMemo)
   end
-  -- market price only (what you own doesn't count): whether a cheaper recipe is worth leaving the last plan's
-  local function Market(r) return ForeverArtisan.CraftMoney(r, makes, moneyMemo) end
+  -- whether a cheaper recipe is worth leaving the last plan's pick. What you own doesn't count (buying
+  -- the list must not move the plan), but what the plan itself has made by this point does: the
+  -- dynamite after a powder step uses that powder, as it did when the plan was first made. Without
+  -- that, a pick made that way lost to the powder's market price as soon as you bought materials
+  -- (0.9.61; Kerry, Dec 11: "I buy 8.. it refreshes and says I need 10")
+  local function Market(r)
+    if ForeverArtisan.OwnedMoney then
+      return ForeverArtisan.OwnedMoney(r, function(id) return Have(id) - math.max(0, Own(id)) end, makes, moneyMemo)
+    end
+    return ForeverArtisan.CraftMoney(r, makes, moneyMemo)
+  end
 
   -- the last plan's picks, so buying its materials doesn't reshuffle it (0.9.51)
   local prevPicks, newPicks = (not ahead and CharRec().planPicks) or {}, {}
+  -- the recipes the last plan could use: one that's new since then may take a kept pick's place (0.9.61)
+  local known = (not ahead and CharRec().planKnown) or nil
+  local function IsNew(o) return known ~= nil and not known[o.r.name] end
   local steps, stuck = {}, nil
+  local atN = {}
   while math.floor(s) < target and total < PLAN_LIMIT do
     local at = math.floor(s)
     -- prefer the best skill-up chance, but favor recipes you can already make from your bags;
@@ -710,8 +745,11 @@ function ns.Plan(target)
         opts[#opts + 1] = { r = r, ch = ch, bag = canMake[r], mats = Cost(r), score = ch + (canMake[r] and 0.15 or 0) }
       end
     end
-    local pick = ForeverArtisan.PickRecipe(opts, Money, prevPicks[at], Market)
-    if pick then newPicks[at] = pick.r.name end
+    -- a level can take more than one craft (yellow recipes, two recipes taking turns): each keeps its own pick
+    atN[at] = (atN[at] or 0) + 1
+    local pk = atN[at] == 1 and at or (at .. "." .. atN[at])
+    local pick, rel, gap = ForeverArtisan.PickRecipe(opts, Money, prevPicks[pk], Market, prevPicks["r" .. pk], prevPicks["c" .. pk], IsNew)
+    if pick then newPicks[pk] = pick.r.name; newPicks["r" .. pk] = rel; newPicks["c" .. pk] = gap end
     if not pick then stuck = at; break end
     local best = pick.r
     if not cur or cur.r ~= best then
@@ -728,6 +766,8 @@ function ns.Plan(target)
   if not ahead then
     local c = CharRec(); c.planPicks = c.planPicks or {}
     for k, v in pairs(newPicks) do c.planPicks[k] = v end
+    c.planKnown = {}
+    for _, r in ipairs(cands) do c.planKnown[r.name] = true end
   end
 
   local shopping = {}
@@ -876,6 +916,8 @@ function ns.Plan(target)
     hint = ForeverArtisan.PlanGapHint(PROF, recs, cands, skill, target, Skipped, ns.KnownTrainer, ns.RecipePrefixes)
   end
   if not ahead then ns.lastShop = shopping end -- the Strange Dust tooltip reads it (Dust to Motes)
+  -- two recipes taking turns show as one row, not one row per craft (0.9.61)
+  if ForeverArtisan.FoldSteps then steps = ForeverArtisan.FoldSteps(steps) end
   return steps, shopping, stuck, target, maxr, hint, ahead
 end
 

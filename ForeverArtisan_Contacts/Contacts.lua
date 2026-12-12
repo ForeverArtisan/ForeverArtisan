@@ -337,11 +337,41 @@ end
 
 local FILTERS = { "available", "unavailable", "used" }
 
+-- Trainers inside a dungeon: the game hides their name there (a secret value), so npcInfo can't say
+-- who it is. Where there's only one trainer of a profession, the dungeon and the profession say it
+-- for sure (0.9.61; Kerry trained Artisan Enchanting from Annora in Uldaman and her list wasn't
+-- saved). The spot is the entrance you'd use, so the waypoint goes somewhere useful.
+-- [instanceID] = { profession = npc }
+local INSTANCE_TRAINERS = {
+  [70] = { Enchanting = { name = "Annora", npcId = 11073, title = "Master Enchanter",
+    w = { zone = "Badlands", subzone = "Uldaman", mapID = 1418, mapName = "Badlands", x = 65.3, y = 42.6 } } },
+}
+ns.INSTANCE_TRAINERS = INSTANCE_TRAINERS
+local function instanceTrainer(skills)
+  if not GetInstanceInfo then return end
+  local ok, _, kind, _, _, _, _, _, id = pcall(GetInstanceInfo)
+  if not ok or Secret(id) or kind == "none" then return end
+  local here = INSTANCE_TRAINERS[id]
+  if not here then return end
+  for _, sk in ipairs(skills or {}) do
+    local prof = type(sk.skillReq) == "string" and not Secret(sk.skillReq) and sk.skillReq:match("^(.-) %d+$")
+    local t = prof and here[prof]
+    if t then
+      local n = { name = t.name, npcId = t.npcId, title = t.title }
+      local w = {}
+      for k, v in pairs(t.w) do w[k] = v end
+      return n, w
+    end
+  end
+end
+
 local function logTrainer(announce)
   local n = npcInfo("npc")
-  if not n then return end
+  -- no name: a dungeon trainer we know by place (below, once the list is read), or skip it
+  local hidden = not n
+  if hidden and not (GetInstanceInfo and UnitExists and UnitExists("npc")) then return end
   -- pet, riding and other non-crafting trainers: skip. Class trainers are kept.
-  if n.title and isIgnored(n.title) and not classTrainer(n.title) then return 0 end
+  if n and n.title and isIgnored(n.title) and not classTrainer(n.title) then return 0 end
   local w = where()
 
   -- Show everything (even what you can't learn yet), then put your filters back.
@@ -384,6 +414,10 @@ local function logTrainer(announce)
   end
 
   for k, v in pairs(saved) do setFilter(k, v) end
+  if hidden then
+    n, w = instanceTrainer(skills)
+    if not n then return 0 end
+  end
   -- what this trainer shows as known ("used") is learned, even if the profession window hasn't said so yet
   if ForeverArtisan.RecipeLearned then
     for _, s in ipairs(skills) do if s.status == "used" then ForeverArtisan.RecipeLearned(s.name) end end
@@ -399,6 +433,8 @@ local function logTrainer(announce)
   end
   return #skills
 end
+
+ns._logTrainer = logTrainer -- for the test suite
 
 -- The skill list arrives a moment after the window opens: scan a few times, report once.
 local trainerToken = 0

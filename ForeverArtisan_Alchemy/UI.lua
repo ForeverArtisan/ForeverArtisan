@@ -222,13 +222,22 @@ local PLAN_MAX, SHOP_MAX = 12, 20     -- when the window is dragged taller
 -- A taller window shows more of both lists: a third of the extra rows go to the plan, the rest
 -- to the shopping list (which moves down). True when the row counts changed.
 local function LayoutProgress(p, extra)
-  local more = math.floor(math.max(0, extra or 0) / ROW_H)
+  p.extra = extra or 0
+  -- a note taller than two lines pushes the plan and the shopping list down, and the list gives up
+  -- rows for it when the window has no height to spare (0.9.61; Kerry, Dec 11, capped at 75 with the
+  -- trainer-list note under it: four lines of note ran over the first plan row, "text overwriting again")
+  local shift = p.noteShift or 0
+  local room = p.extra - shift
+  local more = math.floor(math.max(0, room) / ROW_H)
   local addPlan = math.min(PLAN_MAX - PLAN_ROWS, math.ceil(more / 3))
   local addShop = math.min(SHOP_MAX - SHOP_ROWS, more - addPlan)
-  if p.planRows and #p.planRows == PLAN_ROWS + addPlan and #p.shopRows == SHOP_ROWS + addShop then return false end
+  if room < 0 then addShop = -math.min(SHOP_ROWS - 2, math.ceil(-room / ROW_H)) end
+  if p.planRows and #p.planRows == PLAN_ROWS + addPlan and #p.shopRows == SHOP_ROWS + addShop and p.laidShift == shift then return false end
+  p.laidShift = shift
   p.planRows = K.Visible(p.planAll, PLAN_ROWS + addPlan, p.planRows)
   p.shopRows = K.Visible(p.shopAll, SHOP_ROWS + addShop, p.shopRows)
-  p.shopBox:ClearAllPoints(); p.shopBox:SetPoint("TOPLEFT", 0, -238 - addPlan * ROW_H)
+  if p.planBox then p.planBox:ClearAllPoints(); p.planBox:SetPoint("TOPLEFT", 0, -100 - shift) end
+  p.shopBox:ClearAllPoints(); p.shopBox:SetPoint("TOPLEFT", 0, -238 - addPlan * ROW_H - shift)
   return true
 end
 local function BuildProgressPage(p)
@@ -242,12 +251,14 @@ local function BuildProgressPage(p)
   p.target = CreateFrame("EditBox", nil, p, "InputBoxTemplate")
   p.target:SetSize(46, 20); p.target:SetPoint("TOPLEFT", 120, -50)
   p.target:SetAutoFocus(false); p.target:SetNumeric(true); p.target:SetMaxLetters(3)
-  p.target:SetScript("OnEnterPressed", function(self) self:ClearFocus(); view.target = tonumber(self:GetText()); view.planOff, view.shopOff = 0, 0; ns.OnChange() end)
+  p.target:SetScript("OnEnterPressed", function(self) self:ClearFocus(); local n = tonumber(self:GetText()); local again = n ~= nil and n == view.shown; view.target = n; if ns.SetPlanTarget then ns.SetPlanTarget(n) end; view.planOff, view.shopOff = 0, 0; if again and ns.FreshPlan then ns.FreshPlan() end; ns.OnChange() end) -- a new number keeps the plan's picks; Enter on the same number starts over (0.9.61)
   p.target:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-  Text(p, "GameFontDisableSmall", "TOPLEFT", 176, -56):SetText("type a skill and press Enter")
+  Text(p, "GameFontDisableSmall", "TOPLEFT", 176, -56):SetText("Enter on the same number: fresh plan")
   -- cap / stuck notes sit right under the target box so the reason for a short plan is obvious
   p.note = Text(p, "GameFontHighlightSmall", "TOPLEFT", 20, -74); p.note:SetWidth(430); p.note:SetJustifyH("LEFT")
-  p.planAll = MakeRows(p, PLAN_MAX, -100, false)
+  -- the plan's rows sit in a box of their own, so a tall note can push them down
+  p.planBox = CreateFrame("Frame", nil, p); p.planBox:SetSize(W, 20); p.planBox:SetPoint("TOPLEFT", 0, -100)
+  p.planAll = MakeRows(p.planBox, PLAN_MAX, 0, false)
 
   -- the shopping list moves down when the window is taller and the plan shows more rows
   p.shopBox = CreateFrame("Frame", nil, p); p.shopBox:SetSize(W, 20); p.shopBox:SetPoint("TOPLEFT", 0, -238)
@@ -319,8 +330,8 @@ local function RefreshProgressPage(p)
   end
   p.empty:SetText("")
   local default = ahead and 75 or math.min((i.max and i.max > i.rank) and i.max or (i.rank + 25), 300)
-  local target = view.target or default
-  if not p.target:HasFocus() then p.target:SetText(tostring(target)) end
+  local target = view.target or (ns.PlanTarget and ns.PlanTarget()) or default
+  view.shown = target; if not p.target:HasFocus() then p.target:SetText(tostring(target)) end
   local steps, shopping, stuck, _, _, hint, aheadInfo = ns.Plan(target)
   if aheadInfo and aheadInfo.none then
     Fill(p.planRows, {}, 0); Fill(p.shopRows, {}, 0); if p.trackAll then p.trackAll:Hide() end; p.note:SetText(""); p.cost:SetText(""); p.target:SetTextColor(1, 1, 1)
@@ -383,7 +394,28 @@ local function RefreshProgressPage(p)
   -- the plan reaches the target, but only with what you know: whose trainer list would do better (0.9.60)
   if hint and not (stuck and stuck < target) then notes[#notes + 1] = YELLOW .. hint .. "|r" end
   p.note:SetText(table.concat(notes, "\n"))
-  if FA.PlanPop then FA.PlanPop.Set("Alchemy", { rows = plan, target = target, rank = i.rank, max = i.max, note = p.note:GetText() }) end
+  -- two lines of note fit above the plan; more moves everything below it down
+  do
+    local nh = tonumber(p.note.GetStringHeight and p.note:GetStringHeight()) or 0
+    local shift = math.max(0, math.ceil(nh) - 24)
+    if shift ~= (p.noteShift or 0) then
+      p.noteShift = shift
+      if LayoutProgress(p, p.extra or 0) then return RefreshProgressPage(p) end
+    end
+  end
+  -- capped: the goals window says where the next rank's trainer is too, first, click for a waypoint
+  -- (0.9.61; Kerry, Dec 11: "Not showing location of next trainer")
+  local popRows = plan
+  if i.capped and i.trainer then
+    local t = i.trainer
+    popRows = { { icon = 136235, tipTitle = "Train " .. (i.nextRank or "the next rank"),
+      left = YELLOW .. "Train " .. (i.nextRank or "next rank") .. ": " .. (t.n or "?") .. "|r",
+      right = YELLOW .. (t.s or t.z or "") .. "|r",
+      train = { npc = t, at = i.max, who = (t.n or "?") .. " (" .. (t.s or t.z or "?") .. ")" },
+      tip = ("Capped at %d. Train %s to keep gaining skill.%s"):format(i.max, i.nextRank or "the next rank", (i.levelNote or "")) } }
+    for _, r in ipairs(plan) do popRows[#popRows + 1] = r end
+  end
+  if FA.PlanPop then FA.PlanPop.Set("Alchemy", { rows = popRows, target = target, rank = i.rank, max = i.max, note = p.note:GetText() }) end
   if unreachable then p.target:SetTextColor(1, .4, .4) else p.target:SetTextColor(1, 1, 1) end
 
   -- training first: what you can learn now in one line, then the rest by the skill you need
@@ -933,7 +965,7 @@ if FA.Track and FA.Track.Planner then
     local i, ahead = ns.SkillInfo(), not ns.Knows()
     local rank = i.rank or 1
     local default = ahead and 75 or math.min((i.max and i.max > rank) and i.max or (rank + 25), 300)
-    local _, shopping, _, _, _, _, aheadInfo = ns.Plan(view.target or default)
+    local _, shopping, _, _, _, _, aheadInfo = ns.Plan(view.target or (ns.PlanTarget and ns.PlanTarget()) or default)
     if aheadInfo and aheadInfo.none then return nil end
     return shopping
   end)

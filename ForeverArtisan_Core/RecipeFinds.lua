@@ -360,6 +360,24 @@ ForeverArtisan.GuardEvents(tipEv)
 -- teaches, with the skill it needs and what it costs. Only trainers you've opened count (no
 -- guessing from Classic data), so a plan never sends you after a recipe nobody here teaches.
 -- { at = skill needed, cost = copper or nil, who = "Arnok (Undercity)", npc = the contact } or nil
+-- Trainers titled Expert or higher turn beginners away on the live game ("I'm not amused by your
+-- audacity in coming to me for training... talk to Doctor Martin Felben. He is a Forsaken who can
+-- teach the basics"), though the beta's lists show them teaching everything (Kerry, Dec 11, Alchemy
+-- 15: sent to Doctor Marsh <Expert Alchemist>, 5 yards from Felben). For the basics, trainers with a
+-- lower title (or none) come first, in the order they were in; the others stay as a last resort.
+local HIGH_TITLE = { Expert = true, Artisan = true, Master = true, Grand = true }
+function ForeverArtisan.BasicsFirst(hits)
+  local low, high = {}, {}
+  for _, h in ipairs(hits or {}) do
+    local t = h.npc and type(h.npc.t) == "string" and h.npc.t:match("^(%a+)")
+    if t and HIGH_TITLE[t] then high[#high + 1] = h else low[#low + 1] = h end
+  end
+  for _, h in ipairs(high) do low[#low + 1] = h end
+  return low
+end
+-- recipes a trainer teaches at this skill or lower count as "the basics" (the Apprentice range)
+ForeverArtisan.BASICS_MAX = 75
+
 function ForeverArtisan.TrainableRecipe(prof, name)
   local V = ForeverArtisan.Vendors
   if not (V and V.hitsForLink and name) then return nil end
@@ -377,6 +395,12 @@ function ForeverArtisan.TrainableRecipe(prof, name)
   end
   if #list == 0 then return nil end
   if V.sortHits then pcall(V.sortHits, list) end
+  -- a recipe from the basics: a trainer who teaches beginners first (0.9.61)
+  do
+    local it = list[1].item
+    local at = it.sk and tonumber(tostring(it.sk):match("(%d+)%s*$")) or 1
+    if at <= ForeverArtisan.BASICS_MAX then list = ForeverArtisan.BasicsFirst(list) end
+  end
   local best
   for _, h in ipairs(list) do
     local it = h.item
@@ -426,6 +450,18 @@ end
 function ForeverArtisan.NotOnForever(r)
   local g = type(r) == "table" and r.group
   return type(g) == "string" and g:lower():find("season of discovery", 1, true) ~= nil
+end
+-- Two recipes in the window can share a name: Greater Mystic Wand is both the Forever recipe (14810) and
+-- a Season of Discovery copy (439134). A scan keyed by name kept whichever came last, the copy, which was
+-- then dropped as not on Forever: a learned recipe vanished (0.9.61; Kerry couldn't queue the wand).
+-- The Forever one wins, and between two Forever ones the learned one. Returns true when r was kept.
+function ForeverArtisan.KeepScanned(out, r)
+  if type(out) ~= "table" or type(r) ~= "table" or not r.name then return false end
+  if ForeverArtisan.NotOnForever(r) then return false end
+  local prev = out[r.name]
+  if prev and prev.learned and not r.learned then return false end
+  out[r.name] = r
+  return true
 end
 -- drops them from a recipe table (a scan, or one saved by an older version); returns how many went
 function ForeverArtisan.DropNotOnForever(recipes)
@@ -713,17 +749,55 @@ end
 -- price move, no longer reshuffles it (Kerry, Nov 22: "It said buy 30, I did, then it moved to 44.
 -- This looks really bad").
 local STEADY = 1.2
-function ForeverArtisan.PickRecipe(opts, money, prefer, market)
+-- 0.9.61: the 0.9.51 rule compared the kept pick with the new one at market prices, but the pick may
+-- have been made for another reason (herbs you already had, a tube the plan had just made), so the
+-- check dropped it as soon as your bags changed what "best" was (Kerry, Dec 11, Engineering and then
+-- Alchemy: "It did it again... Changed the Recipe"). Now each pick is remembered with how it stood
+-- when it was made, and it stays until that changes:
+--   wasRel: the cheapest recipe on offer at that skill, per skill point at market, divided by the
+--           pick's own (1 = the pick was the cheapest; 0.5 = something cost half as much even then)
+--   wasGap: how far its skill-up chance was below the best chance on offer
+-- It moves only when something is now 20% cheaper against it than it was then, or its chance has
+-- fallen 0.1 further behind. Neither depends on what is in your bags. A pick saved before 0.9.61
+-- has no record: it stays, and how it stands now is recorded.
+-- isNew(o): a recipe that wasn't among the plan's recipes last time (just learned, or a trainer's
+-- list you've opened since) takes its place freely, so "open a trainer's list and plan again" works.
+-- Returns the pick, then its rel (0 = no prices) and gap to save with it.
+function ForeverArtisan.PickRecipe(opts, money, prefer, market, wasRel, wasGap, isNew)
   local best = ForeverArtisan.PickRecipeRaw(opts, money)
-  if not (best and prefer and best.r.name ~= prefer) then return best end
-  local p
-  for _, o in ipairs(opts) do if o.r.name == prefer then p = o end end
+  if not best then return nil end
   local price = market or money
-  if not p or p.ch < best.ch - 0.1 or not price then return best end
-  -- only when both have prices: without them the pick doesn't move with your purchases anyway
-  local mp, mb = price(p.r), price(best.r)
-  if not (mp and mb) or mp / p.ch > (mb / best.ch) * STEADY + 0.5 then return best end
-  return p
+  local maxCh = 0
+  for _, o in ipairs(opts) do if o.ch > maxCh then maxCh = o.ch end end
+  -- how o stands now: rel (nil without prices), gap, its cost per point, the cheapest cost per point
+  local function Stand(o)
+    local mo = price and price(o.r)
+    if not (mo and mo > 0) then return nil, maxCh - o.ch end
+    local low
+    for _, x in ipairs(opts) do
+      local m = price(x.r)
+      if m then local v = m / x.ch; if not low or v < low then low = v end end
+    end
+    local per = mo / o.ch
+    return (low or per) / per, maxCh - o.ch, per, low or per
+  end
+  local p
+  if prefer then for _, o in ipairs(opts) do if o.r.name == prefer then p = o; break end end end
+  if not p then
+    local rel, gap = Stand(best)
+    return best, rel or 0, gap
+  end
+  if wasRel and wasRel <= 0 then wasRel = nil end
+  local rel, gap, per, low = Stand(p)
+  local keep = true
+  if p ~= best then
+    if isNew and isNew(best) then keep = false end
+    if wasGap and gap > wasGap + 0.1 then keep = false end
+    if keep and wasRel and rel and per * wasRel > low * STEADY + 0.5 then keep = false end
+  end
+  if keep then return p, wasRel or rel or 0, wasGap or gap end
+  rel, gap = Stand(best)
+  return best, rel or 0, gap
 end
 
 function ForeverArtisan.PickRecipeRaw(opts, money)
@@ -752,6 +826,64 @@ function ForeverArtisan.PickRecipeRaw(opts, money)
     end
   end
   return best
+end
+
+---------------------------------------------------------------- two recipes taking turns
+-- A plan can go back and forth between two recipes, one craft at a time: a Rough Blasting Powder,
+-- then the Rough Dynamite that uses it, then a powder again (each is the cheapest next point once
+-- you hold the other's material). That showed as one row per craft (Kerry, Dec 11: "Duplicates").
+-- Such a run becomes one row: the recipe that uses the other, with the other counted as made
+-- along the way, like any material a plan makes ("Rough Dynamite x9 + 10 Rough Blasting Powder").
+-- Rows for the same recipe that end up next to each other are joined. Crafts, materials and the
+-- skill range are unchanged; only the rows are.
+function ForeverArtisan.FoldSteps(steps)
+  if type(steps) ~= "table" or #steps < 2 then return steps end
+  local function uses(b, a) -- recipe b uses what recipe a makes
+    if not (a and b and a.itemId) then return false end
+    for _, g in ipairs(b.reagents or {}) do if g.id == a.itemId then return true end end
+    return false
+  end
+  local function addSub(sub, r, n)
+    for k in pairs(sub) do if k ~= r and k.name == r.name then r = k; break end end
+    sub[r] = (sub[r] or 0) + n
+  end
+  local out, i = {}, 1
+  local function push(st)
+    local last = out[#out]
+    if last and last.r == st.r then
+      last.crafts = last.crafts + st.crafts
+      last.to = st.to
+      if st.est then last.est = true end
+      last.sub = last.sub or {}
+      for sr, n in pairs(st.sub or {}) do addSub(last.sub, sr, n) end
+    else
+      out[#out + 1] = st
+    end
+  end
+  while i <= #steps do
+    local a, b, c = steps[i], steps[i + 1], steps[i + 2]
+    local main, part
+    if b and c and c.r == a.r and b.r ~= a.r and a.crafts == 1 then
+      if uses(b.r, a.r) then main, part = b.r, a.r elseif uses(a.r, b.r) then main, part = a.r, b.r end
+    end
+    if main then
+      local j = i + 2
+      while steps[j + 1] and steps[j + 1].r == steps[j - 1].r do j = j + 1 end
+      local f = { r = main, crafts = 0, from = a.from, to = steps[j].to, sub = {}, train = main.train }
+      for k = i, j do
+        local st = steps[k]
+        if st.r == main then f.crafts = f.crafts + st.crafts else addSub(f.sub, part, st.crafts) end
+        for sr, n in pairs(st.sub or {}) do addSub(f.sub, sr, n) end
+        if st.est then f.est = true end
+      end
+      push(f)
+      i = j + 1
+    else
+      push(a)
+      i = i + 1
+    end
+  end
+  return out
 end
 
 ---------------------------------------------------------------- training on the shopping list

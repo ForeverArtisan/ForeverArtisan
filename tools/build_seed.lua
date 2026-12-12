@@ -22,7 +22,8 @@ local PROFS = { "Alchemy", "Blacksmithing", "Cooking", "Enchanting", "Engineerin
   "Herbalism", "Leatherworking", "Mining", "Skinning", "Tailoring" }
 -- faction by town (an NPC's reaction value isn't reliable). Zephras Isle is the shared starting
 -- island for both factions (Kerry, Oct 10).
-local BOTH = { ["Booty Bay"] = true, ["Ratchet"] = true, ["Gadgetzan"] = true, ["Everlook"] = true, ["Zephras Isle"] = true }
+local BOTH = { ["Booty Bay"] = true, ["Ratchet"] = true, ["Gadgetzan"] = true, ["Everlook"] = true, ["Zephras Isle"] = true,
+  ["Uldaman"] = true } -- Annora, the only Artisan Enchanting trainer, teaches both factions (0.9.61)
 local HORDE = { ["Orgrimmar"] = true, ["Undercity"] = true, ["Tirisfal Glades"] = true, ["Mulgore"] = true,
   ["Thunder Bluff"] = true, ["Durotar"] = true, ["The Barrens"] = true, ["Shadowprey Village"] = true,
   ["Grom'gol Base Camp"] = true, ["Silverpine Forest"] = true,

@@ -24,16 +24,17 @@ ns.CAMP = {
 }
 
 -- Reagents seen in the profession windows (Oct 3). Opening a window replaces these with what the game says.
+-- Item ids (from the game's item data) let a camp item go on the craft queue (0.9.61).
 ns.SEED_REAGENTS = {
-  ["Fish Bowl"]          = { { name = "Raw Brilliant Smallfish", n = 1 }, { name = "Empty Vial", n = 1 } },
-  ["Incense Candle"]     = { { name = "Peacebloom", n = 1 }, { name = "Silverleaf", n = 1 } },
-  ["Camp Chair"]         = { { name = "Light Leather", n = 3 }, { name = "Simple Wood", n = 2 } },
-  ["First Aid Kit"]      = { { name = "Linen Bandage", n = 3 }, { name = "Refreshing Spring Water", n = 1 } },
-  ["Basic Campfire Kit"] = { { name = "Simple Wood", n = 1 } },
+  ["Fish Bowl"]          = { { name = "Raw Brilliant Smallfish", id = 6291, n = 1 }, { name = "Empty Vial", id = 3371, n = 1 } },
+  ["Incense Candle"]     = { { name = "Peacebloom", id = 2447, n = 1 }, { name = "Silverleaf", id = 765, n = 1 } },
+  ["Camp Chair"]         = { { name = "Light Leather", id = 2318, n = 3 }, { name = "Simple Wood", id = 4470, n = 2 } },
+  ["First Aid Kit"]      = { { name = "Linen Bandage", id = 1251, n = 3 }, { name = "Refreshing Spring Water", id = 159, n = 1 } },
+  ["Basic Campfire Kit"] = { { name = "Simple Wood", id = 4470, n = 1 } },
   -- read from the live profession windows at launch (Nov 5)
-  ["Toxin Study"]        = { { name = "Anti-Venom", n = 1 }, { name = "Mageweave Bandage", n = 2 }, { name = "Simple Wood", n = 2 } },
-  ["Greenhouse"]         = { { name = "Arthas' Tears", n = 1 }, { name = "Purple Lotus", n = 1 } },
-  ["Seed Hybridizer"]    = { { name = "Mountain Silversage", n = 4 } },
+  ["Toxin Study"]        = { { name = "Anti-Venom", id = 6452, n = 1 }, { name = "Mageweave Bandage", id = 8544, n = 2 }, { name = "Simple Wood", id = 4470, n = 2 } },
+  ["Greenhouse"]         = { { name = "Arthas' Tears", id = 8836, n = 1 }, { name = "Purple Lotus", id = 8831, n = 1 } },
+  ["Seed Hybridizer"]    = { { name = "Mountain Silversage", id = 13465, n = 4 } },
 }
 
 -- What each camp item gives, short, from the item tooltips (Oct 3). Tier 2 and 3 get theirs once we've seen them.
@@ -59,6 +60,11 @@ for _, p in ipairs(ns.CAMP) do
 end
 ns.kitByName = {}
 for _, k in ipairs(ns.KITS) do ns.kitByName[k.name:lower()] = k end
+-- reagent name -> item id, for reagent lists saved before 0.9.61 (names only)
+ns.reagentIds = {}
+for _, list in pairs(ns.SEED_REAGENTS) do
+  for _, g in ipairs(list) do if g.id then ns.reagentIds[g.name:lower()] = g.id end end
+end
 
 -- "Anarchist's Workbench" counts as the Workbench; the exact word wins when both match
 function ns.CampItem(name)

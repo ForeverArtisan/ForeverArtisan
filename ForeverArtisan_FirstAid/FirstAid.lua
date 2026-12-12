@@ -250,7 +250,7 @@ local function ScanModern()
         end
       end
     end
-    out[r.name] = r
+    if ForeverArtisan.KeepScanned then ForeverArtisan.KeepScanned(out, r) else out[r.name] = r end
   end
   return out
 end
@@ -274,7 +274,7 @@ local function ScanOld()
         local rl = GetTradeSkillReagentItemLink and GetTradeSkillReagentItemLink(i, j)
         r.reagents[#r.reagents + 1] = { id = rl and tonumber(rl:match("item:(%d+)")), n = cnt or 1, name = n }
       end
-      out[rname] = r
+      if ForeverArtisan.KeepScanned then ForeverArtisan.KeepScanned(out, r) else out[r.name] = r end
     end
   end
   return out
@@ -409,6 +409,28 @@ function ns.MakeNow()
   return out, skill
 end
 
+-- The skill typed in "Plan to skill" is kept for this character, so a /reload or training the next
+-- rank doesn't stretch the plan to the new cap (0.9.61; Kerry, Dec 11: planned to 100, trained
+-- Journeyman, reloaded, and the plan ran to 150: "it went from 4 to 40 ... before my eyes").
+-- Forgotten once you reach it.
+function ns.SetPlanTarget(n)
+  local c = CharRec()
+  if c then c.planTarget = tonumber(n) end
+end
+function ns.PlanTarget()
+  local c, s = CharRec(), Skill()
+  local t = c and tonumber(c.planTarget)
+  if t and s and t > s then return t end
+  if c and t and s then c.planTarget = nil end
+end
+
+-- A plan keeps its picks while you buy for it (0.9.61). Pressing Enter in the "Plan to skill" box
+-- forgets them, so the next plan starts from what you have and today's prices.
+function ns.FreshPlan()
+  local c = CharRec()
+  if c then c.planPicks = nil; c.planKnown = nil end
+end
+
 -- Plan crafts from your skill to a target. Picks the best learned recipe at each point.
 -- Returns steps { r, crafts, from, to }, shopping { id, name, need, have, source }, stuckAt
 function ns.Plan(target)
@@ -448,6 +470,9 @@ function ns.Plan(target)
   local steps, byName, s, stuck = {}, {}, skill, nil
   -- the last plan's picks, so buying its materials doesn't reshuffle it (0.9.51)
   local prevPicks, newPicks = (not ahead and CharRec().planPicks) or {}, {}
+  -- the recipes the last plan could use: one that's new since then may take a kept pick's place (0.9.61)
+  local known = (not ahead and CharRec().planKnown) or nil
+  local function IsNew(o) return known ~= nil and not known[o.r.name] end
   local guard = 0
   while s < target and guard < 400 do
     guard = guard + 1
@@ -458,8 +483,8 @@ function ns.Plan(target)
       local ch = (not r.train or s >= r.train.at) and ns.Chance(r, s) or 0
       if ch > 0 then opts[#opts + 1] = { r = r, ch = ch, bag = canMake[r], score = ch + (canMake[r] and 0.15 or 0) } end
     end
-    local pick = ForeverArtisan.PickRecipe(opts, Money, prevPicks[s], Market)
-    if pick then newPicks[s] = pick.r.name end
+    local pick, rel, gap = ForeverArtisan.PickRecipe(opts, Money, prevPicks[s], Market, prevPicks["r" .. s], prevPicks["c" .. s], IsNew)
+    if pick then newPicks[s] = pick.r.name; newPicks["r" .. s] = rel; newPicks["c" .. s] = gap end
     if not pick then stuck = s; break end
     local best, bestChance = pick.r, pick.ch
     local st = byName[best.name]
@@ -479,6 +504,8 @@ function ns.Plan(target)
   if not ahead then
     local c = CharRec(); c.planPicks = c.planPicks or {}
     for k, v in pairs(newPicks) do c.planPicks[k] = v end
+    c.planKnown = {}
+    for _, r in ipairs(learned) do c.planKnown[r.name] = true end
   end
   local need = {}
   for _, st in ipairs(steps) do

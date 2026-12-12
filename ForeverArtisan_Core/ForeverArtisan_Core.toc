@@ -27,6 +27,7 @@ AddonCheck.lua
 RecipeBandsData.lua
 RecipeFinds.lua
 Search.lua
+NoDisenchantData.lua
 Disenchant.lua
 VersionCheck.lua
 Queue.lua

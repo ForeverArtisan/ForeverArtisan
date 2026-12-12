@@ -8,6 +8,17 @@ local GREEN, YELLOW, RED = "|cff40ff40", "|cffffff00", "|cffff4040"
 ---------------------------------------------------------------- skill tracker
 local session = { catches = 0, ups = 0, firstCatch = nil, startSkill = nil, cappedWarned = {} }
 ns.session = session
+-- start the session over: catches, skill-ups, worth, trunks and pace count from now (0.9.61; Kerry:
+-- "add a reset session button"). The catch log itself is kept.
+function ns.ResetSession()
+  for k in pairs(session) do session[k] = nil end
+  session.catches, session.ups, session.cappedWarned = 0, 0, {}
+  local rank = ns.FishingSkill and ns.FishingSkill()
+  session.startSkill = rank
+  if ns.ResetAway then ns.ResetAway() end
+  if ns.OnChange then ns.OnChange() end
+  if ns.RefreshSkillPop then ns.RefreshSkillPop() end
+end
 
 -- Where to train next. Forever finds noted; Classic defaults otherwise.
 -- the next rank for each faction, from the Forever beta and the Classic game (shown without a source note, Kerry, Nov 22)
@@ -51,6 +62,17 @@ local RANK_LEVEL = { [150] = 20, [225] = 35 }
 local function Faction()
   local f = UnitFactionGroup and UnitFactionGroup("player")
   return (f == "Alliance" or f == "Horde") and f or "Horde"
+end
+
+-- what your bonuses add, as one line (0.9.61; Kerry: "Show Total Fishing ... + Buffs = X").
+-- The game's skill bonus counts the lure, Well Fed, the pole and gear together.
+-- "225 / 300 + 43 buffs = 268", or "225 / 300" with no bonus on.
+function ns.SkillTotalText(i)
+  i = i or ns.SkillInfo()
+  if not i.rank then return nil end
+  local t = i.rank .. (i.max and (" / " .. i.max) or "")
+  if i.mod and i.mod > 0 then t = t .. (" + %d buffs = %d"):format(i.mod, i.rank + i.mod) end
+  return t
 end
 
 function ns.SkillInfo()

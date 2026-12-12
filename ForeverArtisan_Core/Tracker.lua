@@ -41,6 +41,22 @@ local function Own(id)
   return n
 end
 
+-- in your bags only. A material that is all there once you count the bank still means a trip to the
+-- bank, so the goals window keeps its line, as "2 / 8  (8 in bank)", until it's in your bags (0.9.61;
+-- Kerry, Dec 11, Alchemy: 2 Earthroot in the bags, 8 banked, the plan wanted 8: "Says I need to make
+-- 5 more... but nothing is on shopping list. I can only make 1"). The Progress tab has shown it that
+-- way since 0.9.50.
+local function Bags(id)
+  local ok, n = pcall(CountAPI, id)
+  return (ok and tonumber(n)) or 0
+end
+-- a shopping entry that still needs something done: short overall, or short in your bags
+local function Short(e)
+  if (e.have or 0) < (e.need or 1) then return true end
+  return type(e.id) == "number" and not e.tool and not e.alt and Bags(e.id) < (e.need or 1)
+end
+T._Short = Short
+
 -- trade goods the gathering professions bring in: grouped under that profession on screen
 local InstantAPI = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
 local GATHER_SUB = { [7] = "Mining", [9] = "Herbalism", [6] = "Skinning" }
@@ -119,7 +135,7 @@ function T.TrackAll(prof, list)
   for _, e in ipairs(list or {}) do
     -- (what the plan makes itself, like bolts from cloth, stays off: its cloth is on the list instead.
     -- Kerry, Nov 22: Bolt of Silk Cloth 0/100 next to Silk Cloth 0/400)
-    if Trackable(e) and not e.craft and (e.have or 0) < (e.need or 1) then s.items[prof][Key(e)] = Saved(e); n = n + 1 end
+    if Trackable(e) and not e.craft and Short(e) then s.items[prof][Key(e)] = Saved(e); n = n + 1 end
   end
   s.all[prof] = true
   s.hidden = nil
@@ -145,6 +161,10 @@ end
 function T.Sync(prof, list)
   local s = S()
   local p = s.items[prof]
+  -- a plan popped out with nothing tracked: its list follows it again. Settings saved before 0.9.61
+  -- can have Track all off under a popped-out plan (it went off when the list emptied), which left
+  -- the plan on screen with no shopping list (Kerry, Dec 11: "They are not matching now")
+  if not p and not s.all[prof] and FA.PlanPop and FA.PlanPop.IsOn and FA.PlanPop.IsOn(prof) then s.all[prof] = true end
   if not p and not s.all[prof] then return end
   p = p or {}
   local seen = {}
@@ -156,7 +176,7 @@ function T.Sync(prof, list)
         p[k] = nil -- the plan makes it now: Track all doesn't keep it
       elseif p[k] then
         if e.train then p[k] = Saved(e) else p[k].want, p[k].name, p[k].alt = e.need, e.name or p[k].name, e.alt end
-      elseif s.all[prof] and not e.craft and (e.have or 0) < (e.need or 1) then p[k] = Saved(e) end
+      elseif s.all[prof] and not e.craft and Short(e) then p[k] = Saved(e) end
     end
   end
   for id in pairs(p) do if not seen[id] then p[id] = nil end end
@@ -266,7 +286,21 @@ function T.Lines()
       end
     end
   end
-  for id, l in pairs(lists) do if #l > 1 then left[id] = Own(id) end end
+  -- craft queues count in the same pool, so a shopping list and a queue that need the same item share
+  -- what you hold too (0.9.61; Kerry: "Check that now")
+  local okQ, qs = false, nil
+  if FA.Queue and FA.Queue.Groups then okQ, qs = pcall(FA.Queue.Groups) end
+  qs = okQ and qs or {}
+  for _, q in ipairs(qs) do
+    for _, m in ipairs(q.mats) do
+      if not m.alt then
+        total[m.id] = (total[m.id] or 0) + m.need
+        lists[m.id] = lists[m.id] or {}
+        table.insert(lists[m.id], q.prof .. " queue")
+      end
+    end
+  end
+  for id, l in pairs(lists) do if #l > 1 then left[id] = math.max(0, Own(id)) end end
   for _, prof in ipairs(profs) do
     local ids = {}
     for id in pairs(s.items[prof]) do ids[#ids + 1] = id end
@@ -321,14 +355,31 @@ function T.Lines()
         shared = { total = total[id], own = own, lists = lists[id], buy = math.max(0, total[id] - own) }
         if shared.buy > 0 then hold = true end
       end
+      -- some of it is in the bank: the line counts your bags and says what the bank holds
+      local bankNote
+      if not it.alt then
+        local bags = Bags(id)
+        if bags < want and bags < have then
+          local inBank = FA.BankCount and (FA.BankCount(id)) or 0
+          have = math.min(have, bags)
+          if inBank > 0 then bankNote = inBank .. " in bank" end
+        end
+      end
       local line = Add(by or (prof .. " shopping"), "s:" .. prof .. ":" .. id,
-        { id = id, name = it.name or ("item " .. id), have = have, want = want, note = altNote or (by and prof) or nil,
+        { id = id, name = it.name or ("item " .. id), have = have, want = want,
+          note = altNote or (bankNote and by and (bankNote .. ", " .. prof)) or bankNote or (by and prof) or nil,
           shopProf = prof, shared = shared, hold = hold })
       -- finished and gone: no longer tracked
       if line.gone then s.items[prof][id] = nil end
       end
     end
-    if not next(s.items[prof]) then s.items[prof] = nil; s.all[prof] = nil end
+    -- everything bought: the list is empty. Track all stays on while that profession's plan is popped
+    -- out, so what the plan needs next still shows (Kerry, Dec 11, Alchemy 66: the plan moved to Elixir
+    -- of Minor Fortitude x5 with 2 Earthroot in the bags, "but nothing is on shopping list")
+    if not next(s.items[prof]) then
+      s.items[prof] = nil
+      if not (FA.PlanPop and FA.PlanPop.IsOn and FA.PlanPop.IsOn(prof)) then s.all[prof] = nil end
+    end
   end
   -- goals set by hand on a gathering Progress tab
   local gp, newSeen = {}, {}
@@ -368,9 +419,11 @@ function T.Lines()
     end
   end
   -- the craft queue (Core Queue.lua): "<prof> queue", the crafts then their materials (0.9.56)
-  if FA.Queue and FA.Queue.Groups then
-    local okQ, qs = pcall(FA.Queue.Groups)
-    for _, q in ipairs(okQ and qs or {}) do
+  -- a material more than one queue or list needs is shared out, not counted in full for each (0.9.61;
+  -- Kerry: 20 Simple Wood showed 20 / 20 done under both the Cooking and the Enchanting queue).
+  -- Shopping lists took theirs first (above); queues get what's left.
+  do
+    for _, q in ipairs(qs) do
       local sub = q.profit and ((q.profit >= 0 and "profit ~" or "loss ~") .. FA.Money(math.abs(q.profit))) or nil
       local g = Group(q.prof .. " queue", sub)
       g.queue = q.prof
@@ -387,8 +440,15 @@ function T.Lines()
           have = FA.AltHave(m.alt, have, function(id) return Own(id) - (qneed[id] or 0) end)
           note = FA.AltNote and FA.AltNote(m.alt, m.need - have)
         end
+        local shared
+        if left[m.id] and not m.alt then
+          local own = have
+          have = math.min(left[m.id], m.need)
+          left[m.id] = left[m.id] - have
+          shared = { total = total[m.id], own = own, lists = lists[m.id], buy = math.max(0, total[m.id] - own) }
+        end
         g.lines[#g.lines + 1] = { id = m.id, name = m.name or ("item " .. m.id), have = math.min(have, m.need), want = m.need,
-          queueProf = q.prof, done = have >= m.need, note = note }
+          queueProf = q.prof, done = have >= m.need, note = note, shared = shared }
       end
     end
   end
@@ -599,6 +659,25 @@ local function LineText(ln)
 end
 T._LineText = LineText
 
+-- A note that wraps instead of being cut off ("5 recipes that could skill you up between 16 and 75
+-- aren't on..."; Kerry, Dec 11: "Goals cutting out text again"). Returns the height it takes: the
+-- game's own measure when it gives one, else from the text's width (a wrapped row holds a bit less
+-- than its full width, since it breaks between words).
+local function WrapRows(sw, width)
+  return math.max(1, math.ceil((tonumber(sw) or 0) / math.max(1, (tonumber(width) or 1) * 0.92)))
+end
+T._WrapRows = WrapRows
+local function WrapHeight(fs, measure, text, width, rowH)
+  if fs.SetWordWrap then fs:SetWordWrap(true) end
+  if fs.SetJustifyH then fs:SetJustifyH("LEFT") end
+  fs:SetWidth(width); fs:SetText(text)
+  local h = tonumber(fs.GetStringHeight and fs:GetStringHeight()) or 0
+  if h > 0 then return math.max(rowH, math.ceil(h) + 3) end
+  local sw = 0
+  if measure then measure:SetText(text); sw = tonumber(measure.GetStringWidth and measure:GetStringWidth()) or 0 end
+  return WrapRows(sw, width) * rowH
+end
+
 -- whether the popped-out plan has a row that says "train at" for this Train line ("Train Woolen Cape")
 function T.PlanTrains(prof, trainName)
   local want = tostring(trainName or ""):gsub("^Train ", "")
@@ -653,6 +732,7 @@ function Refresh()
       local h = Line(i)
       local folded = foldG[g.title]
       h.text:ClearAllPoints(); h.text:SetPoint("TOPLEFT", 8, y); h.text:SetWidth(w - 16)
+      if h.text.SetWordWrap then h.text:SetWordWrap(false) end
       h.text:SetFontObject("GameFontNormalSmall")
       h.text:SetText((folded and (GRAY .. "+ |r") or "") .. GOLD .. g.title .. "|r" .. (g.sub and (GRAY .. "  (" .. g.sub .. ")|r") or "")
         .. (folded and (GRAY .. "  " .. #g.lines .. "|r") or ""))
@@ -666,10 +746,13 @@ function Refresh()
         l.text:ClearAllPoints(); l.text:SetPoint("TOPLEFT", 16, y)
         l.text:SetFontObject("GameFontHighlightSmall")
         l.right:SetText(""); l.right:Hide()
+        -- rows are reused: only a note wraps
+        if l.text.SetWordWrap then l.text:SetWordWrap(false) end
         if ln.planNote then
-          l.text:SetWidth(w - 24); l.text:SetText(ln.planNote); l.text:Show()
+          local nh = WrapHeight(l.text, f.measure, ln.planNote, w - 24, ROW_H)
+          l.text:Show()
           l.btn:Hide(); l.btn.ln = nil; l.bar:Hide()
-          y = y - ROW_H
+          y = y - nh
         elseif ln.plan then
           local d = ln.plan
           l.right:SetText(d.right or ""); l.right:SetWidth(0)
@@ -699,8 +782,10 @@ function Refresh()
     f.hint:SetText("Click: go there  ·  Right-click: remove  ·  Heading: click to fold, right-click to close")
   end
   if not s.folded and not s.locked then
-    f.hint:ClearAllPoints(); f.hint:SetPoint("TOPLEFT", 8, y - 2); f.hint:SetWidth(w - 16); f.hint:Show()
-    y = y - ROW_H
+    f.hint:ClearAllPoints(); f.hint:SetPoint("TOPLEFT", 8, y - 2)
+    -- the hint wraps in a narrow window: the window grows to hold both rows
+    y = y - WrapHeight(f.hint, f.measure, "Click: go there  ·  Right-click: remove  ·  Heading: click to fold, right-click to close", w - 16, ROW_H)
+    f.hint:Show()
   else
     f.hint:Hide()
   end
@@ -750,7 +835,7 @@ function T.Replan()
   dirty = false
   local s = S()
   for prof, fn in pairs(planners) do
-    if s.items[prof] or s.all[prof] then
+    if s.items[prof] or s.all[prof] or (FA.PlanPop and FA.PlanPop.IsOn and FA.PlanPop.IsOn(prof)) then
       local ok, list = pcall(fn)
       if ok and type(list) == "table" then T.Sync(prof, list) end
     end

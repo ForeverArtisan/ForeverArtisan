@@ -195,6 +195,7 @@ local function ShowTab(name)
   for k, t in pairs(tabs) do t:SetEnabled(k ~= name) end
   ns.OnChange()
 end
+ns._ShowTab, ns._view, ns._pages = ShowTab, view, pages -- for the test suite
 
 ---------- page 1: Fishing
 local function BuildFishingPage(p)
@@ -216,7 +217,7 @@ local function BuildFishingPage(p)
     -- a ping and a line on screen for a fishing pool in view or a rare catch (Extras.lua)
     -- (on = nil, off = false: `v and nil or false` was always false, so once off they never came back on.
     -- Discord report, Nov 22)
-    Check(p, "Alerts: pools and rare catches", 240, -176, function() return S().alerts ~= false end,
+    Check(p, "Alerts: pools, rare catches, getaways", 240, -176, function() return S().alerts ~= false end,
       function(v) if v then S().alerts = nil else S().alerts = false end end),
     Check(p, "Alert sound", 240, -200, function() return S().alertSound ~= false end,
       function(v) if v then S().alertSound = nil else S().alertSound = false end end),
@@ -339,10 +340,10 @@ local function RefreshFishingPage(p)
   p.gearHover:SetShown(#bagLines > 0)
   local i = ns.SkillInfo()
   p.s2:SetText(("Fishing skill: %s%s%s"):format(
-    i.rank and (i.rank .. (i.max and (" / " .. i.max) or ""))
+    i.rank and ns.SkillTotalText(i)
       or (i.notLearned and (YELLOW .. "not learned yet|r" .. GRAY .. " (any Fishing trainer teaches it)|r"))
       or (GRAY .. "unknown (fills in at your next skill-up)|r"),
-    (i.mod and i.mod > 0) and (GREEN .. " (+" .. i.mod .. " lure)|r") or "",
+    "",
     i.capped and (RED .. "  capped: train|r") or ""))
   local zone, sub = ns.Where()
   p.s3:SetText(("Spot: %s%s|r  %s(%s)|r"):format(GOLD, sub, GRAY, zone))
@@ -400,6 +401,13 @@ local function BuildProgressPage(p)
   Tip(p.pop, function()
     GameTooltip:AddLine("Pop the skill bar out")
     GameTooltip:AddLine("Your skill, its bar and this session's pace in a small see-through window you can drag anywhere. The x puts it back.", 1, 1, 1, true)
+  end)
+  -- start this session's numbers over (0.9.61)
+  p.resetSes = Button(p, "Reset session", 100, function() ns.ResetSession() end)
+  p.resetSes:SetHeight(20); p.resetSes:SetPoint("RIGHT", p.pop, "LEFT", -6, 0)
+  Tip(p.resetSes, function()
+    GameTooltip:AddLine("Start the session over")
+    GameTooltip:AddLine("Skill-ups, catches, worth, trunks and pace count from now. Your catch log is kept.", 1, 1, 1, true)
   end)
   p.big = Text(p, "GameFontNormalLarge", "TOPLEFT", 20, -24)
   local bar = CreateFrame("Frame", nil, p)
@@ -465,7 +473,7 @@ function ns.SkillBlock()
   local i = ns.SkillInfo()
   local out = { info = i, pct = 0 }
   if i.rank then
-    out.big = ("%d%s"):format(i.rank, i.max and (" / " .. i.max) or "")
+    out.big = ns.SkillTotalText(i)
     out.pct = (i.max and i.max > 0) and math.min(1, i.rank / i.max) or 0
     out.capped = i.capped
   else
@@ -474,7 +482,9 @@ function ns.SkillBlock()
   local ses = ns.session
   -- this session: skill-ups, catches and what the catch is worth (Extras.lua); per hour on the pace line
   local st = ns.SessionStats and ns.SessionStats()
-  local worth = (st and st.value > 0) and (GRAY .. "   ·   worth ~|r" .. (FA.Money and FA.Money(st.value) or st.value)) or ""
+  local wait = ns.TrunksWaiting and ns.TrunksWaiting() or 0
+  local trunkNote = wait > 0 and (GRAY .. (" (+%d trunk%s to open)|r"):format(wait, wait == 1 and "" or "s")) or ""
+  local worth = ((st and st.value > 0) and (GRAY .. "   ·   worth ~|r" .. (FA.Money and FA.Money(st.value) or st.value)) or "") .. trunkNote
   out.l1 = ("This session: %s+%d|r skill-ups from %d catches%s"):format(GREEN, i.gained or 0, ses.catches, worth)
   out.l2 = ("%d catch%s since the last point%s"):format(i.sinceUp or 0, (i.sinceUp or 0) == 1 and "" or "es",
     i.cpp and ("   ·   about %.1f catches per point"):format(i.cpp) or "")
@@ -497,6 +507,11 @@ function ns.SkillBlock()
   else out.s3 = GRAY .. "Skill up once to see your pace|r" end
   out.perHour = st and st.perHour and (GRAY .. ("%d catches an hour, ~%s|r"):format(st.perHour.catches,
     FA.Money and FA.Money(st.perHour.value) or st.perHour.value)) or nil
+  -- trunks not opened yet: on the last line of the pop-out (line 1 is full)
+  if wait > 0 then
+    local t = GRAY .. ("+%d trunk%s to open|r"):format(wait, wait == 1 and "" or "s")
+    out.perHour = out.perHour and (out.perHour .. sep .. t) or t
+  end
   return out
 end
 
@@ -629,6 +644,9 @@ local function BuildLogPage(p)
   end
   p.empty = Text(p, "GameFontDisable", "TOP", 0, -100, p, "TOP"); p.empty:SetJustifyH("CENTER")
   p.footer = Text(p, "GameFontHighlightSmall", "BOTTOMLEFT", 20, 40, p, "BOTTOMLEFT")
+  -- kept inside the window: a long "Pools seen here" line wraps instead of running past the edge (0.9.61)
+  p.footer:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -20, 40)
+  p.footer:SetJustifyH("LEFT"); p.footer:SetWordWrap(true)
   local reset = Button(p, "Reset log", 110, function(self)
     if self.armed then
       ns.ResetLog(); self.armed = false; self:SetText("Reset log")
@@ -656,19 +674,36 @@ local function RefreshLogPage(p)
   p.tAll:SetEnabled(view.mode ~= "all")
   if view.mode == "all" then
     local spots, total = {}, 0
+    -- best gold an hour first; spots without enough catches yet after them, by catches (0.9.61)
+    local worth = ns.SpotWorth and ns.SpotWorth() or {}
     for key, z in pairs(db.zones) do
-      if z.catches > 0 or z.casts > 0 then spots[#spots + 1] = { key = key, z = z } end
+      if z.catches > 0 or z.casts > 0 then spots[#spots + 1] = { key = key, z = z, w = worth[key] } end
     end
-    table.sort(spots, function(a, b) return a.z.catches > b.z.catches end)
+    table.sort(spots, function(a, b)
+      local pa, pb = a.w and a.w.perHour, b.w and b.w.perHour
+      if (pa ~= nil) ~= (pb ~= nil) then return pa ~= nil end
+      if pa and pb and pa ~= pb then return pa > pb end
+      return a.z.catches > b.z.catches
+    end)
     for _, sp in ipairs(spots) do
       local z = sp.z
       total = total + z.catches
       local top = SpotItems(z)[1]
       local rate = z.casts > 0 and math.floor(z.catches * 100 / z.casts + 0.5) .. "% hooked" or ""
+      local w = sp.w
+      local gph = (w and w.perHour) and (GOLD .. "~" .. FA.Money(w.perHour) .. "/hr|r   ") or (GRAY .. "--/hr   |r")
+      local tip
+      if w then
+        tip = ("Worth ~%s over %d catches in about %d min, at today's prices%s%s.%s"):format(
+          FA.Money(w.value), w.catches, math.floor(w.mins + 0.5),
+          w.trunks > 0 and (", plus " .. w.trunks .. " trunk" .. (w.trunks == 1 and "" or "s") .. " (not valued)") or "",
+          w.unpriced > 0 and (", " .. w.unpriced .. " with no price yet") or "",
+          w.perHour and "" or "\nNeeds 10 catches and 10 minutes here for a rate.")
+      end
       data[#data + 1] = { icon = top and Icon(top.id), left = z.sub .. GRAY .. "  " .. z.zone .. "|r",
-        right = ("%d catches   %s"):format(z.catches, rate), spotKey = sp.key }
+        right = gph .. ("%d catches   %s"):format(z.catches, rate), spotKey = sp.key, tip = tip }
     end
-    p.header:SetText(("%d spots logged, %d catches total"):format(#spots, total))
+    p.header:SetText(("%d spots logged, %d catches total. Best gold an hour first."):format(#spots, total))
     p.empty:SetText(#spots == 0 and "Nothing logged yet. Go catch something." or "")
   else
     local z
@@ -864,7 +899,7 @@ function ns.SkillPopSet(on)
   ns.RefreshSkillPop()
   if pages and pages.progress and pages.progress.pop then pages.progress.pop:SetText(on and "Pop in" or "Pop out") end
 end
-local SP_W = 300
+local SP_W = 320 -- (0.9.61: 300 cut off "256 / 300 + 113 buffs = 369" next to reset)
 local function BuildSkillPop()
   sp = CreateFrame("Frame", "ForeverArtisanFishingSkillFrame", UIParent)
   sp:SetSize(SP_W, 96); sp:SetFrameStrata("LOW"); sp:SetClampedToScreen(true)
@@ -882,6 +917,16 @@ local function BuildSkillPop()
   sp.close = CreateFrame("Button", nil, sp); sp.close:SetSize(16, 16); sp.close:SetPoint("TOPRIGHT", -4, -2)
   sp.close.t = Text(sp.close, "GameFontHighlight", "CENTER", 0, 0); sp.close.t:SetText("x")
   sp.close:SetScript("OnClick", function() ns.SkillPopSet(false) end)
+  -- start the session over, from the pop-out too (0.9.61)
+  sp.reset = CreateFrame("Button", nil, sp); sp.reset:SetSize(40, 16); sp.reset:SetPoint("RIGHT", sp.close, "LEFT", -6, 0)
+  sp.reset.t = Text(sp.reset, "GameFontHighlightSmall", "CENTER", 0, 0); sp.reset.t:SetText(GRAY .. "reset|r")
+  sp.reset:SetScript("OnClick", function() ns.ResetSession() end)
+  -- a long title ("234 / 300 + 38 buffs = 272") stops short of the buttons
+  sp.title:SetPoint("RIGHT", sp.reset, "LEFT", -4, 0); sp.title:SetJustifyH("LEFT"); sp.title:SetWordWrap(false)
+  Tip(sp.reset, function()
+    GameTooltip:AddLine("Start the session over")
+    GameTooltip:AddLine("Skill-ups, catches, worth, trunks and pace count from now. Your catch log is kept.", 1, 1, 1, true)
+  end)
   Tip(sp.close, function() GameTooltip:AddLine("Put it back on the Progress tab") end)
   local bar = CreateFrame("Frame", nil, sp)
   bar:SetSize(SP_W - 16, 8); bar:SetPoint("TOPLEFT", 8, -24)
@@ -910,7 +955,11 @@ function ns.RefreshSkillPop()
   if not sp then BuildSkillPop() end
   sp:Show()
   local sb = ns.SkillBlock()
-  sp.title:SetText(GOLD .. "Fishing|r  " .. sb.big)
+  -- the short form fits beside reset and x: "256 / 300 +113 = 369" (Kerry's screenshot, 0.9.61)
+  local i = sb.info
+  local short = (i and i.rank and i.mod and i.mod > 0)
+    and (("%d%s +%d = %d"):format(i.rank, i.max and (" / " .. i.max) or "", i.mod, i.rank + i.mod)) or sb.big
+  sp.title:SetText(GOLD .. "Fishing|r  " .. short)
   sp.fill:SetWidth(math.max(1, (SP_W - 16) * sb.pct))
   sp.fill:SetColorTexture(sb.capped and 1 or 0.83, sb.capped and 0.25 or 0.66, sb.capped and 0.25 or 0.31, 0.85)
   -- short forms of the tab's lines, so nothing is cut off; the per-hour pace on a line of its own
@@ -1058,7 +1107,7 @@ local function BuildHUD()
     if self.n % 10 == 1 then
       local i = ns.SkillInfo()
       if i.capped then self.cap:SetText(RED .. "Fishing capped at " .. i.max .. ": train|r")
-      elseif i.rank and i.max then self.cap:SetText(GRAY .. "Fishing " .. i.rank .. " / " .. i.max .. "|r")
+      elseif i.rank and i.max then self.cap:SetText(GRAY .. "Fishing " .. ns.SkillTotalText(i) .. "|r")
       else self.cap:SetText("") end
     end
     local sw = ns.swapButton

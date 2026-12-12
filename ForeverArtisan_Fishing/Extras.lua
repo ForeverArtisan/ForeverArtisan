@@ -57,13 +57,75 @@ function ns.Alert(text, icon, r, g, b)
   end)
 end
 
+---------------------------------------------------------------- fish getting away
+-- A warning when fish keep getting away at a spot (0.9.61): 3 of your last 10 casts there, counted from
+-- the game's own "got away" message, so there are no guessed skill numbers per zone. Fish only get away
+-- when your skill is low for the water, so the fix is more skill: a stronger lure. Once per spot per
+-- session, with the pool and rare catch alerts.
+local AWAY_LAST, AWAY_WARN = 10, 3
+local away = {} -- [zone / sub] = { log = { true = got away, false = caught }, warned }
+function ns.CastResult(key, escaped)
+  if not key then return end
+  local a = away[key]
+  if not a then a = { log = {} }; away[key] = a end
+  local log = a.log
+  log[#log + 1] = escaped and true or false
+  if #log > AWAY_LAST then table.remove(log, 1) end
+  if not escaped or a.warned or not ns.AlertsOn() then return end
+  local n = 0
+  for _, v in ipairs(log) do if v then n = n + 1 end end
+  if n < AWAY_WARN then return end
+  a.warned = true
+  local total = ns.SkillTotalText and ns.SkillTotalText()
+  local msg = ("Fish are getting away here: %d of your last %d casts.%s A stronger lure will help."):format(
+    n, #log, total and (" Your Fishing is " .. total .. ", low for this water.") or "")
+  if ns.say then ns.say(msg) end
+  ns.Alert("Fish are getting away here", nil, 1, 0.82, 0)
+  Sound("RAID_WARNING", 8959)
+  return true
+end
+function ns.AwayCount(key)
+  local a, n = away[key], 0
+  for _, v in ipairs(a and a.log or {}) do if v then n = n + 1 end end
+  return n, a and #a.log or 0, a and a.warned or false
+end
+function ns.ResetAway() for k in pairs(away) do away[k] = nil end end
+
 ---------------------------------------------------------------- session stats
--- what one of an item is worth to you: the Auction House after its 5% cut, or a vendor, whichever pays more
+-- what one of an item is worth to you. Follows "Sell at the Auction House" / "Sell to a vendor" (Best
+-- crafts and the Market tab, 0.9.61): vendor = the vendor price; AH = the Auction House after its 5%
+-- cut, or the vendor price when that pays more (you'd vendor it then).
 function ns.CatchValue(id)
-  local ah = FA.AHPrice and FA.AHPrice(id)
   local vend = select(11, Info(id))
+  if FA.VendorOnly and FA.VendorOnly() then return (vend and vend > 0) and vend or nil end
+  local ah = FA.AHPrice and FA.AHPrice(id)
   local best = math.max(ah and math.floor(ah * 0.95) or 0, vend or 0)
   return best > 0 and best or nil
+end
+
+-- Trunks, crates and locked chests you fish up are worth what's inside, not their own price (0.9.61;
+-- Kerry: "I got trunks too? How are those valued?"). They wait as "not opened yet"; opening one adds
+-- its gold and items to the session. Known fishing containers, plus anything the game calls openable.
+local TRUNKS = { [6351] = true, [6352] = true, [6353] = true, [6354] = true, [6355] = true, [6356] = true,
+  [6357] = true, [13874] = true, [13875] = true, [13918] = true, [20708] = true, [21113] = true,
+  [21150] = true, [21228] = true }
+local trunkCache = {}
+function ns.IsTrunk(id)
+  id = tonumber(id)
+  if not id then return false end
+  if TRUNKS[id] then return true end
+  if trunkCache[id] ~= nil then return trunkCache[id] end
+  local yes = false
+  local get = C_TooltipInfo and C_TooltipInfo.GetItemByID
+  if get then
+    local ok, data = pcall(get, id)
+    for _, l in ipairs(ok and data and data.lines or {}) do
+      local t = l.leftText
+      if type(t) == "string" and ((ITEM_OPENABLE and t == ITEM_OPENABLE) or (LOCKED and t == LOCKED)) then yes = true end
+    end
+    trunkCache[id] = yes
+  end
+  return yes
 end
 
 local function AddValue(entry)
@@ -71,11 +133,111 @@ local function AddValue(entry)
   if not ses then return end
   ses.value = ses.value or 0
   ses.unpriced = ses.unpriced or 0
+  ses.trunks = ses.trunks or {}
   ses.started = ses.started or GetTime()
   for _, it in ipairs((entry and entry.items) or {}) do
-    local v = ns.CatchValue(it.id)
-    if v then ses.value = ses.value + v * (it.n or 1) else ses.unpriced = ses.unpriced + (it.n or 1) end
+    if ns.IsTrunk(it.id) then
+      ses.trunks[it.id] = (ses.trunks[it.id] or 0) + (it.n or 1)
+    else
+      local v = ns.CatchValue(it.id)
+      if v then ses.value = ses.value + v * (it.n or 1) else ses.unpriced = ses.unpriced + (it.n or 1) end
+    end
   end
+end
+ns.AddValue = AddValue
+
+-- trunks caught this session and not opened yet
+function ns.TrunksWaiting()
+  local n = 0
+  for _, c in pairs((ns.session and ns.session.trunks) or {}) do n = n + c end
+  return n
+end
+
+-- Opening one: the loot window shows what's inside. When it closes and one of this session's trunks is
+-- gone from your bags, what you took (gold, and items at their worth) goes on the session.
+local pending
+local function BagCount(id) return (ns.ItemCount and ns.ItemCount(id)) or 0 end
+function ns.TrunkLootOpened()
+  local ses = ns.session
+  pending = nil
+  if not (ses and ses.trunks and next(ses.trunks)) then return end
+  if IsFishingLoot and IsFishingLoot() then return end
+  local p = { money = GetMoney and GetMoney() or 0, counts = {}, items = {} }
+  for id in pairs(ses.trunks) do p.counts[id] = BagCount(id) end
+  for i = 1, (GetNumLootItems and GetNumLootItems() or 0) do
+    local link = GetLootSlotLink and GetLootSlotLink(i)
+    local id = link and tonumber(link:match("item:(%d+)"))
+    local _, _, qty = GetLootSlotInfo(i)
+    if id then p.items[#p.items + 1] = { id = id, n = tonumber(qty) or 1 } end
+  end
+  pending = p
+end
+function ns.TrunkLootClosed()
+  local p, ses = pending, ns.session
+  pending = nil
+  if not (p and ses and ses.trunks) then return end
+  for id, before in pairs(p.counts) do
+    if (ses.trunks[id] or 0) > 0 and BagCount(id) < before then
+      local got = math.max(0, (GetMoney and GetMoney() or 0) - p.money)
+      for _, it in ipairs(p.items) do got = got + (ns.CatchValue(it.id) or 0) * it.n end
+      ses.value = (ses.value or 0) + got
+      ses.trunks[id] = ses.trunks[id] - 1
+      if ses.trunks[id] <= 0 then ses.trunks[id] = nil end
+      if ns.OnChange then ns.OnChange() end
+      return
+    end
+  end
+end
+local tev = CreateFrame("Frame")
+pcall(tev.RegisterEvent, tev, "LOOT_OPENED")
+pcall(tev.RegisterEvent, tev, "LOOT_CLOSED")
+tev:SetScript("OnEvent", function(_, e)
+  if e == "LOOT_OPENED" then pcall(ns.TrunkLootOpened)
+  elseif C_Timer then C_Timer.After(0.5, function() pcall(ns.TrunkLootClosed) end)
+  else pcall(ns.TrunkLootClosed) end
+end)
+if FA.GuardEvents then FA.GuardEvents(tev) end
+
+-- Gold an hour at each spot, from your catch log at today's prices (0.9.61; Kerry: "where should I fish
+-- for profit?"). Time fished = the gaps between catches at that spot, a gap over 5 minutes counting as
+-- a break (one cast's worth instead). Trunks are counted, not valued: what's inside varies. A spot needs
+-- 10 catches and 10 minutes before it gets a rate.
+-- { [key] = { catches, value, mins, perHour or nil, trunks, unpriced } }, key = "zone / sub"
+local BREAK, ONE_CAST, MIN_CATCHES, MIN_MINS = 300, 20, 10, 10
+function ns.SpotWorth(raw)
+  raw = raw or (ns.DB() and ns.DB().raw) or {}
+  local by = {}
+  for _, e in ipairs(raw) do
+    if type(e) == "table" and e.t and e.zone then
+      local key = e.zone .. " / " .. (e.sub ~= "" and e.sub or e.zone)
+      by[key] = by[key] or {}
+      table.insert(by[key], e)
+    end
+  end
+  local memo, out = {}, {}
+  local function Worth(id)
+    if memo[id] == nil then memo[id] = ns.CatchValue(id) or false end
+    return memo[id] or nil
+  end
+  for key, list in pairs(by) do
+    table.sort(list, function(a, b) return a.t < b.t end)
+    local r = { catches = #list, value = 0, secs = 0, trunks = 0, unpriced = 0 }
+    for i, e in ipairs(list) do
+      local gap = i > 1 and (e.t - list[i - 1].t) or ONE_CAST
+      r.secs = r.secs + ((gap > 0 and gap <= BREAK) and gap or ONE_CAST)
+      for _, it in ipairs(e.items or {}) do
+        if ns.IsTrunk(it.id) then r.trunks = r.trunks + (it.n or 1)
+        else
+          local v = Worth(it.id)
+          if v then r.value = r.value + v * (it.n or 1) else r.unpriced = r.unpriced + (it.n or 1) end
+        end
+      end
+    end
+    r.mins = r.secs / 60
+    if r.catches >= MIN_CATCHES and r.mins >= MIN_MINS then r.perHour = math.floor(r.value * 60 / r.mins) end
+    out[key] = r
+  end
+  return out
 end
 
 -- { catches, ups, value, unpriced, mins, perHour = { catches, ups, value } } (perHour after 5 minutes)
@@ -93,7 +255,9 @@ end
 function ns.SessionLine()
   local st = ns.SessionStats()
   if st.catches == 0 then return GRAY .. "This session: no catches yet.|r" end
-  local worth = st.value > 0 and ("worth ~" .. Money(st.value)) or (GRAY .. "no prices yet|r")
+  local wait = ns.TrunksWaiting()
+  local worth = (st.value > 0 and ("worth ~" .. Money(st.value) .. " in all") or (GRAY .. "no prices yet|r"))
+    .. (wait > 0 and (GRAY .. (" (+%d trunk%s not opened yet)|r"):format(wait, wait == 1 and "" or "s")) or "")
   if st.perHour then
     return ("This session: %d catches, %s   %s(%d catches, %d skill-ups, ~%s an hour)|r"):format(
       st.catches, worth, GRAY, st.perHour.catches, st.perHour.ups, Money(st.perHour.value))

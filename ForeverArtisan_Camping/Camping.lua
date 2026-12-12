@@ -135,12 +135,44 @@ function ns.LearnReagents()
         for _, slot in ipairs(sch.reagentSlotSchematics) do
           local first = slot.reagents and slot.reagents[1]
           local iname = first and first.itemID and ((C_Item and C_Item.GetItemInfo and C_Item.GetItemInfo(first.itemID)) or (GetItemInfo and GetItemInfo(first.itemID)))
-          if iname then list[#list + 1] = { name = iname, n = slot.quantityRequired or 1 } end
+          if iname then list[#list + 1] = { name = iname, id = first.itemID, n = slot.quantityRequired or 1 } end
         end
         if #list > 0 then db.reagents = db.reagents or {}; db.reagents[item] = list end
       end
     end
   end
+end
+
+---------------------------------------------------------------- queue it
+-- A camp item as a craft-queue recipe (0.9.61; Kerry, Dec 10: "right click to make 20 like other crafts").
+-- The recipe is named after the item, which is also the craft's name, so Queue.Made counts it down.
+-- nil when what it takes isn't known yet, or a saved list has a material with no item id.
+function ns.QueueRecipe(prof, itemName)
+  local list = prof and itemName and ns.Reagents(itemName)
+  if not list then return end
+  local reagents = {}
+  for _, g in ipairs(list) do
+    local id = g.id or (g.name and ns.reagentIds[g.name:lower()])
+    if not id then return end
+    reagents[#reagents + 1] = { id = id, n = g.n or 1, name = g.name }
+  end
+  if #reagents == 0 then return end
+  local bag = ns.BagItems()[itemName:lower()]
+  return { name = itemName, itemId = bag and bag.id or nil, makes = 1, reagents = reagents }
+end
+
+-- right-click on the Camp tab: "Queue how many?", then its materials go on the goals list
+function ns.Queue(prof, itemName)
+  if not (prof and itemName) then return end
+  local Q = ForeverArtisan.Queue
+  if not (Q and Q.Ask) then return end
+  local r = ns.QueueRecipe(prof, itemName)
+  if not r then
+    say(("Open your %s window once so I can read what %s takes, then right-click it again."):format(prof, itemName))
+    return false
+  end
+  Q.Ask(prof, r)
+  return true
 end
 
 ---------------------------------------------------------------- your camp items

@@ -848,6 +848,7 @@ do
   assert(brac and brac.missing[1]=="Blacksmith Hammer" and brac.stations[1]=="Anvil", "tools read from requirements")
   COUNTS[2840]=nil
   run("FABS","next"); bs.OnChange()
+  bs.FreshPlan() -- (0.9.61: a plan keeps its picks; this one starts over)
   local _,bsh=bs.Plan(80)
   for _,e in ipairs(bsh) do print("   bs shop",e.name,e.need,e.source) end
   local bar,stone for _,e in ipairs(bsh) do if e.id==2840 then bar=e end if e.id==2835 then stone=e end end
@@ -2201,6 +2202,15 @@ do
     assert(p==450, "goblin scan doesn't change your house's price: "..tostring(p).." "..tostring(src))
     assert(FA.AHPrice(991006)==900, "items the goblin house didn't see still use Auctionator")
     assert(FA.AHPrice(991007)==nil, "seen only at a goblin house: no price for your own")
+    -- 0.9.61: a goblin visit weeks before today's scan doesn't make the scan a goblin one (Rumsey Rum: 50c
+    -- from 3 weeks ago beat Auctionator's 2s 90c from today)
+    GetMinimapZoneText=function() return "Undercity" end
+    time=function() return oT()-30*86400 end FA.NotePrice(991008, 50)
+    GetMinimapZoneText=function() return "Booty Bay" end
+    time=function() return oT()-20*86400 end FA.NotePrice(991008, 80)
+    time=oT GetMinimapZoneText=oZ2
+    aucP[991008]=290
+    assert(FA.AHPrice(991008)==290, "today's scan beats old prices: "..tostring(FA.AHPrice(991008)))
     _G.Auctionator=oA2
   end
   -- where to sell: the goblin house pays clearly more (after 15% vs 5%), with a steady price
@@ -5154,7 +5164,7 @@ do -- 0.9.54: the Fishing alert boxes turn back on (Discord report: once off the
   local function box(label)
     for _,f in ipairs(frames) do if rawget(f,"label")==label and f.scripts.OnClick then return f end end
   end
-  for _,label in ipairs({"Alerts: pools and rare catches","Alert sound"}) do
+  for _,label in ipairs({"Alerts: pools, rare catches, getaways","Alert sound"}) do
     local c=box(label)
     assert(c, "found the box: "..label)
     do
@@ -5902,5 +5912,669 @@ do
   st.reelSameKey, st.splash = oSame, oSplash
   GetInventoryItemID, GetItemInfoInstant, C_Item, GetCVar, SetCVar = oInv, oII, oCI, oCV, oSCV
   print("0.9.60 fishing shares soft target ok")
+end
+-- 0.9.61: a trainer whose name the game hides in a dungeon is saved by place (Annora in Uldaman)
+do
+  local cns=loadedFrames["ForeverArtisan_Contacts"].ns
+  local SECRET={}
+  local o={UE=UnitExists, UN=UnitName, ISV=issecretvalue, GII=GetInstanceInfo, N=GetNumTrainerServices,
+    I=GetTrainerServiceInfo, SR=GetTrainerServiceSkillReq, C=GetTrainerServiceCost, LR=GetTrainerServiceLevelReq}
+  UnitExists=function(u) if u=="npc" then return true end return o.UE and o.UE(u) end
+  UnitName=function(u) if u=="npc" then return SECRET end return o.UN(u) end
+  issecretvalue=function(v) return v==SECRET end
+  local svc={ {"Enchant Bracer - Healing Power","Enchanting 245",5000}, {"Enchant Weapon - Healing Power","Enchanting 275",20000} }
+  GetNumTrainerServices=function() return #svc end
+  GetTrainerServiceInfo=function(i) return svc[i][1], "available", "available" end
+  GetTrainerServiceSkillReq=function(i) local p,n=svc[i][2]:match("^(.-) (%d+)$") return p, tonumber(n) end
+  GetTrainerServiceCost=function(i) return svc[i][3] end
+  GetTrainerServiceLevelReq=function() return 0 end
+  GetInstanceInfo=function() return "Uldaman","party",1,"",5,0,false,70 end
+  local count=cns._logTrainer(false)
+  local e=ForeverArtisanContactsDB.entries["trainer:11073"]
+  if not e then for k,v in pairs(ForeverArtisanContactsDB.entries) do if v.name=="Annora" then e=v end end end
+  assert(count==2 and e and e.name=="Annora" and e.title=="Master Enchanter" and e.mapID==1418 and #e.skills==2, "Annora saved by place: "..tostring(count))
+  -- the same hidden name outside a known dungeon: skipped
+  GetInstanceInfo=function() return "Elsewhere","party",1,"",5,0,false,999 end
+  assert((cns._logTrainer(false) or 0)==0, "unknown dungeon: not saved")
+  GetInstanceInfo=function() return "Kalimdor","none",0,"",0,0,false,1 end
+  assert((cns._logTrainer(false) or 0)==0, "outside a dungeon: not saved")
+  UnitExists,UnitName,issecretvalue,GetInstanceInfo,GetNumTrainerServices,GetTrainerServiceInfo,GetTrainerServiceSkillReq,GetTrainerServiceCost,GetTrainerServiceLevelReq=o.UE,o.UN,o.ISV,o.GII,o.N,o.I,o.SR,o.C,o.LR
+  for k,v in pairs(ForeverArtisanContactsDB.entries) do if v.name=="Annora" then ForeverArtisanContactsDB.entries[k]=nil end end
+  cns.OnContactsChanged()
+  print("0.9.61 dungeon trainer by place ok")
+end
+-- 0.9.61: a material two queues need is shared out (Kerry: 20 Simple Wood showed done under both)
+do
+  local FA=ForeverArtisan
+  local T, Q = FA.Track, FA.Queue
+  for p in pairs(Q._S()) do Q._S()[p]=nil end
+  Q.Add("Cooking", {name="Basic Campfire",id=818,itemId=0,makes=1,reagents={{id=4470,n=1,name="Simple Wood"}}}, 20)
+  Q.Add("Enchanting", {name="Enchanted Lute",id=1,itemId=0,makes=1,reagents={{id=4470,n=1,name="Simple Wood"},{id=10940,n=1,name="Strange Dust"}}}, 20)
+  counts[4470]=20
+  local wood={}
+  for _,x in ipairs(T.Lines()) do
+    if x.queue then for _,l in ipairs(x.lines) do if l.id==4470 then wood[x.queue]=l end end end
+  end
+  counts[4470]=nil
+  assert(wood.Cooking and wood.Enchanting, "wood on both queues")
+  assert(wood.Cooking.have==20 and wood.Cooking.done and wood.Enchanting.have==0 and not wood.Enchanting.done,
+    "20 wood covers one queue: "..tostring(wood.Cooking.have).."/"..tostring(wood.Enchanting.have))
+  assert(wood.Enchanting.shared and wood.Enchanting.shared.total==40 and wood.Enchanting.shared.buy==20, "buy 20 in all")
+  -- a shopping list and a queue that need the same item share it too
+  T.Toggle("Testcook", { id=4470, name="Simple Wood", need=10, have=0 })
+  counts[4470]=25
+  local shopW, cookW, enchW
+  for _,x in ipairs(T.Lines()) do
+    for _,l in ipairs(x.lines) do
+      if l.id==4470 then
+        if x.queue=="Cooking" then cookW=l elseif x.queue=="Enchanting" then enchW=l elseif l.shopProf=="Testcook" then shopW=l end
+      end
+    end
+  end
+  counts[4470]=nil
+  assert(shopW and shopW.have==10 and cookW and cookW.have==15 and enchW and enchW.have==0,
+    "list 10 first, then queues: "..tostring(shopW and shopW.have).."/"..tostring(cookW and cookW.have).."/"..tostring(enchW and enchW.have))
+  assert(enchW.shared.total==50 and enchW.shared.buy==25 and #enchW.shared.lists==3, "50 in all, buy 25")
+  T.Untrack("Testcook", 4470)
+  for p in pairs(Q._S()) do Q._S()[p]=nil end
+  print("0.9.61 queues share materials ok")
+end
+-- 0.9.61: fishing skill with buffs: "225 / 300 + 43 buffs = 268"
+do
+  local fns=loadedFrames["ForeverArtisan_Fishing"].ns
+  assert(fns.SkillTotalText({rank=225,max=300,mod=43})=="225 / 300 + 43 buffs = 268", fns.SkillTotalText({rank=225,max=300,mod=43}))
+  assert(fns.SkillTotalText({rank=225,max=300,mod=0})=="225 / 300", "no bonus: plain")
+  assert(fns.SkillTotalText({})==nil, "unknown: nil")
+  print("0.9.61 fishing total ok")
+end
+-- 0.9.61: fishing worth: trunks wait to be opened, then what's inside counts; vendor mode uses vendor prices
+do
+  local fns=loadedFrames["ForeverArtisan_Fishing"].ns
+  local ses=fns.session
+  local oV, oSave, oCV = ses.value, ses.trunks, fns.CatchValue
+  ses.value, ses.trunks = 0, {}
+  fns.CatchValue=function(id) if id==4603 then return 38 end if id==2770 then return 10 end end
+  fns.AddValue({ items={ {id=4603,n=2}, {id=21113,n=1} } })
+  assert(ses.value==76 and fns.TrunksWaiting()==1, "fish counted, trunk waiting")
+  -- open it: 50c and 3 Copper Ore inside, and the trunk leaves the bags
+  local bag={[21113]=1}; local money=1000
+  local oIC, oGM, oIF, oN, oL, oI = fns.ItemCount, GetMoney, IsFishingLoot, GetNumLootItems, GetLootSlotLink, GetLootSlotInfo
+  fns.ItemCount=function(id) return bag[id] or 0 end
+  GetMoney=function() return money end
+  IsFishingLoot=function() return false end
+  GetNumLootItems=function() return 1 end
+  GetLootSlotLink=function() return "|Hitem:2770|h[Copper Ore]|h" end
+  GetLootSlotInfo=function() return nil,"Copper Ore",3 end
+  fns.TrunkLootOpened()
+  bag[21113]=0; money=1050
+  fns.TrunkLootClosed()
+  assert(ses.value==76+50+30 and fns.TrunksWaiting()==0, "trunk contents added: "..ses.value)
+  fns.ItemCount, GetMoney, IsFishingLoot, GetNumLootItems, GetLootSlotLink, GetLootSlotInfo = oIC, oGM, oIF, oN, oL, oI
+  fns.CatchValue=oCV
+  ses.value, ses.trunks = oV, oSave
+  print("0.9.61 fishing trunks ok")
+end
+-- 0.9.61: price memories filed under an empty realm name ("-Horde") merge into the realm's
+do
+  local FA=ForeverArtisan
+  local st=ForeverArtisanSettings
+  local oP, oM, oL, oR = st.prices, st.market, st.lastRealm, GetRealmName
+  st.prices={ ["-Horde"]={ [1]={p=10,t=200}, [2]={p=5,t=100} }, ["Test Realm-Horde"]={ [1]={p=99,t=100}, [2]={p=7,t=300} } }
+  st.market={ ["-Horde"]={ [1]={ [20000]={p=10,q=1} } }, ["Test Realm-Horde"]={ [1]={ [20001]={p=11,q=2} } } }
+  st.lastRealm=nil
+  GetRealmName=function() return "" end
+  FA.RealmName()
+  assert(st.prices["-Horde"], "no realm known yet: left alone")
+  GetRealmName=function() return "Test Realm" end
+  FA.RealmName()
+  local P=st.prices["Test Realm-Horde"]
+  assert(not st.prices["-Horde"] and P[1].p==10 and P[2].p==7, "newer wins, orphan gone")
+  local M=st.market["Test Realm-Horde"][1]
+  assert(M[20000] and M[20001] and not st.market["-Horde"], "history days merged")
+  GetRealmName=function() return "" end
+  assert(FA.RealmName()=="Test Realm", "empty name: the last one seen")
+  st.prices, st.market, st.lastRealm, GetRealmName = oP, oM, oL, oR
+  print("0.9.61 price memories merged ok")
+end
+-- 0.9.61: reset the fishing session (Progress tab and pop-out)
+do
+  local fns=loadedFrames["ForeverArtisan_Fishing"].ns
+  local ses=fns.session
+  local keep={} for k,v in pairs(ses) do keep[k]=v end
+  ses.catches, ses.ups, ses.value, ses.trunks, ses.firstCatch = 14, 2, 5860, {[21228]=2}, 1
+  fns.ResetSession()
+  assert(fns.session==ses and ses.catches==0 and ses.ups==0 and not ses.value and fns.TrunksWaiting()==0 and not ses.firstCatch, "session starts over")
+  fns.SkillPopSet(true)
+  local w=_G.ForeverArtisanFishingSkillFrame
+  assert(w.reset and w.reset.scripts.OnClick, "pop-out has reset")
+  ses.catches=3; w.reset.scripts.OnClick(w.reset)
+  assert(ses.catches==0, "pop-out reset works")
+  fns.SkillPopSet(false)
+  for k in pairs(ses) do ses[k]=nil end for k,v in pairs(keep) do ses[k]=v end
+  print("0.9.61 fishing session reset ok")
+end
+-- 0.9.61: the pop-out title fits with buffs on
+do
+  local fns=loadedFrames["ForeverArtisan_Fishing"].ns
+  local oS=fns.SkillInfo
+  fns.SkillInfo=function() return {rank=256,max=300,mod=113} end
+  fns.SkillPopSet(true)
+  local w=_G.ForeverArtisanFishingSkillFrame
+  local plain=w.title._text:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
+  assert(plain=="Fishing  256 / 300 +113 = 369", plain)
+  fns.SkillPopSet(false)
+  fns.SkillInfo=oS
+  print("0.9.61 pop-out title fits ok")
+end
+-- 0.9.61: gold an hour at each spot, from the catch log
+do
+  local fns=loadedFrames["ForeverArtisan_Fishing"].ns
+  local oCV=fns.CatchValue
+  fns.CatchValue=function(id) if id==1 then return 100 elseif id==2 then return 10 end end
+  local raw={}
+  -- spot A: 12 catches 60 s apart (11 min), each worth 100c -> 1200c / 11.33 min
+  for k=0,11 do raw[#raw+1]={zone="Azshara",sub="Bay",t=1000+k*60,items={{id=1,n=1}}} end
+  -- a 2-hour break, then one more catch: counted as one cast, not 2 hours
+  raw[#raw+1]={zone="Azshara",sub="Bay",t=1000+11*60+7200,items={{id=1,n=1},{id=21228,n=1}}}
+  -- spot B: 3 catches, too few for a rate
+  for k=0,2 do raw[#raw+1]={zone="Tanaris",sub="Cove",t=5000+k*30,items={{id=2,n=1}}} end
+  local w=fns.SpotWorth(raw)
+  local a, b = w["Azshara / Bay"], w["Tanaris / Cove"]
+  assert(a and a.catches==13 and a.value==1300 and a.trunks==1, "spot A totals")
+  assert(math.abs(a.mins - (20+12*60-60+20)/60) < 0.01 or a.mins < 13, "breaks don't count: "..a.mins)
+  assert(a.perHour and a.perHour > 6000 and a.perHour < 7000, "about 1300c in ~12 min: "..tostring(a.perHour))
+  assert(b and not b.perHour, "3 catches: no rate yet")
+  -- the All spots view: best gold an hour first, the rate on each row
+  local db=fns.DB()
+  local oZ, oR = db.zones, db.raw
+  db.zones={ ["Azshara / Bay"]={zone="Azshara",sub="Bay",casts=13,catches=13,escaped=0,items={}},
+    ["Tanaris / Cove"]={zone="Tanaris",sub="Cove",casts=30,catches=30,escaped=0,items={}} }
+  db.raw=raw
+  if SlashCmdList.FAFISH then pcall(SlashCmdList.FAFISH,"") end
+  fns._ShowTab("log"); fns._view.mode="all"; fns.OnChange()
+  local lp=fns._pages.log
+  local r1=lp.rows[1]
+  assert(r1.left._text:find("Bay",1,true) and r1.right._text:find("/hr",1,true), "Azshara first with a rate: "..tostring(r1.right._text))
+  assert(lp.rows[2].right._text:find("--/hr",1,true), "Tanaris has no rate yet")
+  fns._view.mode="spot"; fns._ShowTab("fish")
+  db.zones, db.raw = oZ, oR
+  fns.CatchValue=oCV
+  print("0.9.61 spot gold an hour ok")
+end
+-- 0.9.61: items the game's data marks "can't be disenchanted" get no disenchant, and an item the game refuses is remembered
+do
+  local FA=ForeverArtisan
+  local T=FA._DisenchantTest
+  local oldGI=GetItemInfo
+  GetItemInfo=function(item)
+    local id=type(item)=="number" and item or tonumber(tostring(item):match("item:(%d+)") or item)
+    if id==11288 then return "Greater Magic Wand",nil,2,23,18,"Weapon","Wands",1,"INVTYPE_RANGEDRIGHT",135139,300,2 end
+    if id==9002 then return "Test Wand",nil,2,25,20,"Weapon","Wands",1,"INVTYPE_RANGEDRIGHT",135139,300,2 end
+    return oldGI(item)
+  end
+  ForeverArtisanSettings.noDE=nil
+  assert(FA.DisenchantInfo(11288)==nil and FA.CantDisenchant(11288), "Greater Magic Wand: no disenchant")
+  local lines={} local tt={AddLine=function(_,a) lines[#lines+1]=a end, AddDoubleLine=function(_,a) lines[#lines+1]=a end}
+  FA.DisenchantTipLines(tt, 11288)
+  assert(#lines==0, "no disenchant lines on the wand's tooltip: "..table.concat(lines," | "))
+  assert(FA.DisenchantInfo(9002), "other greens still disenchant")
+  -- from the game's data: every Enchanting wand but Torch of Light is flagged; PvP rank gear too
+  local D=FA.NoDisenchantData
+  assert(D and D[11287] and D[11289] and D[249144] and D[249385] and D[16345], "game data list loaded")
+  assert(not D[279246], "Torch of Light can be disenchanted")
+  -- the game says no: remembered
+  local link="|cff1eff00|Hitem:9002::::::::|h[Test Wand]|h|r"
+  T.used(link)
+  T.error(51, "Some other error")
+  assert(FA.DisenchantInfo(9002), "other errors change nothing")
+  T.error(51, "Item cannot be disenchanted")
+  assert(FA.DisenchantInfo(9002)==nil and ForeverArtisanSettings.noDE[9002], "refused item remembered")
+  -- old clients pass only the message; no item clicked recently, nothing learned
+  ForeverArtisanSettings.noDE=nil
+  T.error("Item cannot be disenchanted")
+  assert(FA.DisenchantInfo(9002), "nothing to blame, nothing learned")
+  GetItemInfo=oldGI; ForeverArtisanSettings.noDE=nil
+  print("0.9.61 wands can't be disenchanted ok")
+end
+-- 0.9.61: right-click a camp item to queue it (Kerry: "right click to make 20 like other crafts")
+do
+  local FA=ForeverArtisan
+  local T, Q = FA.Track, FA.Queue
+  local cp=loadedFrames["ForeverArtisan_Camping"].ns
+  for p in pairs(Q._S()) do Q._S()[p]=nil end
+  local r=cp.QueueRecipe("Skinning","Camp Chair")
+  assert(r and r.name=="Camp Chair" and r.makes==1 and #r.reagents==2, "camp chair as a queue recipe")
+  assert(r.reagents[1].id==2318 and r.reagents[1].n==3 and r.reagents[2].id==4470 and r.reagents[2].n==2, "leather and wood with ids")
+  assert(cp.QueueRecipe("Mining","Molten Foundry")==nil, "unknown materials: no recipe")
+  -- every seeded material has an item id
+  for item,list in pairs(cp.SEED_REAGENTS) do for _,g in ipairs(list) do assert(type(g.id)=="number", item.." / "..g.name.." has no id") end end
+  -- the how-many box, then 20 chairs: 60 Light Leather + 40 Simple Wood on the goals list
+  local oS, oP = StaticPopupDialogs, StaticPopup_Show
+  StaticPopupDialogs={} local shown StaticPopup_Show=function(n,a) shown=a end
+  assert(cp.Queue("Skinning","Camp Chair")==true and shown=="Camp Chair", "right-click asks how many")
+  StaticPopupDialogs.FOREVERARTISAN_QUEUE.OnAccept({editBox={GetText=function() return "20" end}})
+  local g=Q.Groups()[1]
+  assert(g and g.prof=="Skinning" and g.crafts[1].name=="Camp Chair" and g.crafts[1].n==20, "20 Camp Chairs queued")
+  local need={} for _,m in ipairs(g.mats) do need[m.id]=m.need end
+  assert(need[2318]==60 and need[4470]==40, "60 leather, 40 wood: "..tostring(need[2318]).."/"..tostring(need[4470]))
+  local grp for _,x in ipairs(T.Lines()) do if x.queue=="Skinning" then grp=x end end
+  assert(grp and grp.lines[1].queueCraft=="Camp Chair" and grp.lines[1].want==20, "on the goals list")
+  -- making one counts it down by the craft's name
+  local oGS=GetSpellInfo
+  GetSpellInfo=function(id) if id==77010 then return "Camp Chair" end end
+  fire("UNIT_SPELLCAST_SUCCEEDED","player","g",77010)
+  GetSpellInfo=oGS
+  g=Q.Groups()[1]
+  need={} for _,m in ipairs(g.mats) do need[m.id]=m.need end
+  assert(g.crafts[1].made==1 and need[2318]==57 and need[4470]==38, "one made: 19 to go")
+  Q.Clear("Skinning")
+  -- a list saved before 0.9.61 (names only) still queues when the names are known; an unknown one says what to do
+  local db=ForeverArtisanCampingDB
+  local oldR=db.reagents
+  db.reagents={ ["Camp Chair"]={ {name="Light Leather",n=4}, {name="Simple Wood",n=2} } }
+  r=cp.QueueRecipe("Skinning","Camp Chair")
+  assert(r and r.reagents[1].id==2318 and r.reagents[1].n==4, "old saved list: ids from the names")
+  db.reagents={ ["Camp Chair"]={ {name="Mystery Hide",n=4} } }
+  local before=#chat
+  assert(cp.Queue("Skinning","Camp Chair")==false and #Q.Groups()==0, "unknown material: nothing queued")
+  assert(chat[#chat]:find("Open your Skinning window once",1,true) and #chat==before+1, "says to open the window")
+  -- the profession window saves each material's item id
+  do
+    local oldT, oGI, oCI = C_TradeSkillUI, GetItemInfo, C_Item
+    C_Item=nil
+    GetItemInfo=function(id) if id==2318 then return "Light Leather" elseif id==4470 then return "Simple Wood" end end
+    C_TradeSkillUI={GetAllRecipeIDs=function() return {601} end, GetRecipeInfo=function() return {name="Camp Chair"} end,
+      GetRecipeSchematic=function() return {reagentSlotSchematics={ {reagents={{itemID=2318}},quantityRequired=3}, {reagents={{itemID=4470}},quantityRequired=2} }} end}
+    db.reagents=nil
+    cp.LearnReagents()
+    C_TradeSkillUI, GetItemInfo, C_Item = oldT, oGI, oCI
+    local l=db.reagents and db.reagents["Camp Chair"]
+    assert(l and l[1].id==2318 and l[1].n==3 and l[2].id==4470, "window read saves ids")
+  end
+  db.reagents=oldR
+  -- the Camp tab: right-click the Skinning row queues its camp item; the tooltip says so
+  StaticPopupDialogs={} shown=nil
+  if not _G.ForeverArtisanCampingFrame or not ForeverArtisanCampingFrame:IsShown() then cp.ToggleWindow() end
+  cp.OnChange()
+  local row
+  for _,fr in ipairs(frames) do
+    local d=rawget(fr,"data")
+    if rawget(fr,"queueHint") and d and d.tipTitle=="Camp Chair" and d.onQueue then row=fr end
+  end
+  assert(row and row.data.recipe and row.data.recipe.name=="Camp Chair", "the Skinning row carries its camp item")
+  row.scripts.OnClick(row,"LeftButton")
+  assert(shown==nil, "left-click doesn't queue")
+  row.scripts.OnClick(row,"RightButton")
+  assert(shown=="Camp Chair", "row right-click asks how many")
+  do
+    local lines={}
+    local oG=GameTooltip
+    GameTooltip=setmetatable({SetOwner=function() end, Show=function() end, AddLine=function(_,t) lines[#lines+1]=t end,
+      SetItemByID=function() end},{__index=function() return function() end end})
+    row.scripts.OnEnter(row)
+    GameTooltip=oG
+    assert(table.concat(lines,"|"):find("Right-click to queue it",1,true), "tooltip says right-click queues: "..table.concat(lines,"|"))
+  end
+  StaticPopupDialogs, StaticPopup_Show = oS, oP
+  for p in pairs(Q._S()) do Q._S()[p]=nil end
+  ForeverArtisanCampingFrame:Hide()
+  print("0.9.61 camp items queue ok")
+end
+-- 0.9.61: a warning when fish keep getting away at a spot (3 of the last 10 casts there)
+do
+  local fns=loadedFrames["ForeverArtisan_Fishing"].ns
+  local db=fns.DB()
+  local oldAlerts=db.settings.alerts
+  db.settings.alerts=nil
+  fns.ResetAway()
+  local function said(from) for i=from+1,#chat do if chat[i]:find("Fish are getting away here",1,true) then return chat[i] end end end
+  local before=#chat
+  fns.CastResult("Z / A", true) fns.CastResult("Z / A", false) fns.CastResult("Z / A", true)
+  assert(not said(before), "two getaways: quiet")
+  assert(fns.CastResult("Z / A", true)==true, "third getaway warns")
+  local line=said(before)
+  assert(line and line:find("3 of your last 4 casts",1,true) and line:find("stronger lure",1,true), "warning text: "..tostring(line))
+  assert(not line:find("!",1,true), "no exclamation mark")
+  before=#chat
+  fns.CastResult("Z / A", true)
+  assert(not said(before), "once per spot")
+  -- catches push old getaways out of the last 10
+  fns.CastResult("Z / B", true) fns.CastResult("Z / B", true)
+  for _=1,8 do fns.CastResult("Z / B", false) end
+  fns.CastResult("Z / B", true)
+  local n,of,warned=fns.AwayCount("Z / B")
+  assert(n==2 and of==10 and not warned and not said(before), "2 of the last 10: quiet ("..n.."/"..of..")")
+  -- alerts off: counted, not said
+  db.settings.alerts=false
+  for _=1,3 do fns.CastResult("Z / C", true) end
+  assert(not said(before) and fns.AwayCount("Z / C")==3, "alerts off: quiet")
+  db.settings.alerts=nil
+  -- from the game's message at the spot you're standing in; a click before the bite doesn't count
+  local oSub=GetSubZoneText
+  GetSubZoneText=function() return "Getaway Cove" end
+  local z0=db.zones["Desolace / Getaway Cove"]
+  local esc0=z0 and z0.escaped or 0
+  for _=1,3 do fire("UI_ERROR_MESSAGE", 0, ERR_FISH_NOT_HOOKED or "No fish are hooked.") end
+  assert(not said(before) and fns.AwayCount("Desolace / Getaway Cove")==0, "not hooked: not a getaway")
+  for _=1,3 do fire("UI_ERROR_MESSAGE", 0, ERR_FISH_ESCAPED or "Fish escaped!") end
+  assert(said(before), "three got away: warned")
+  assert(db.zones["Desolace / Getaway Cove"].escaped==esc0+6, "the spot's own count still has all six")
+  -- Reset session arms it again
+  fns.ResetSession()
+  before=#chat
+  for _=1,3 do fire("UI_ERROR_MESSAGE", 0, ERR_FISH_ESCAPED or "Fish escaped!") end
+  assert(said(before), "after a reset it can warn again")
+  GetSubZoneText=oSub
+  db.zones["Desolace / Getaway Cove"]=nil
+  fns.ResetAway()
+  db.settings.alerts=oldAlerts
+  print("0.9.61 fish getting away ok")
+end
+-- 0.9.61: a Season of Discovery copy with the same name doesn't replace the Forever recipe in a scan
+do
+  local FA=ForeverArtisan
+  local out={}
+  local real={id=14810,name="Greater Mystic Wand",learned=true,group="Wands"}
+  local copy={id=439134,name="Greater Mystic Wand",learned=false,group="Season of Discovery"}
+  assert(FA.KeepScanned(out, real) and not FA.KeepScanned(out, copy), "the copy is left out")
+  assert(out["Greater Mystic Wand"]==real, "the Forever recipe stays")
+  out={}
+  FA.KeepScanned(out, copy); FA.KeepScanned(out, real)
+  assert(out["Greater Mystic Wand"]==real, "either order")
+  -- same name, both on Forever: the learned one stays
+  local a={id=1,name="Twin",learned=true,group="Wands"}
+  local b={id=2,name="Twin",learned=false,group="Wands"}
+  out={} FA.KeepScanned(out, a); FA.KeepScanned(out, b)
+  assert(out.Twin==a, "learned wins")
+  out={} FA.KeepScanned(out, b); FA.KeepScanned(out, a)
+  assert(out.Twin==a, "learned wins, either order")
+  print("0.9.61 same-name recipes ok")
+end
+-- 0.9.61: two recipes taking turns (powder, dynamite, powder...) are one plan row, not one per craft
+do
+  local FA=ForeverArtisan
+  local en=loadedFrames["ForeverArtisan_Engineering"].ns
+  local oIP=FA.ItemPrice
+  FA.ItemPrice=function(id) return 10 end
+  local oFold=FA.FoldSteps
+  local function crafts(steps) local n,t={},0 for _,st in ipairs(steps) do n[st.r.name]=(n[st.r.name] or 0)+st.crafts; t=t+st.crafts
+    for sr,k in pairs(st.sub or {}) do n[sr.name]=(n[sr.name] or 0)+k; t=t+k end end return n,t end
+  local function turns(steps) local k=0 for i=1,#steps-2 do if steps[i].r==steps[i+2].r and steps[i].r~=steps[i+1].r and steps[i].crafts==1 then k=k+1 end end return k end
+  FA.FoldSteps=nil
+  local raw,rawShop=en.Plan(75)
+  FA.FoldSteps=oFold
+  local steps,shop=en.Plan(75)
+  if os.getenv("FA_SHOW") then for _,st in ipairs(raw) do io.write(st.r.name," x",st.crafts," ",st.from,"-",st.to,"\n") end print("--") for _,st in ipairs(steps) do io.write(st.r.name," x",st.crafts," ",st.from,"-",st.to) for sr,k in pairs(st.sub or {}) do io.write(" + ",k," ",sr.name) end io.write("\n") end end
+  assert(turns(raw)>5, "the old plan took turns, one row per craft")
+  assert(turns(steps)==0 and #steps<#raw, "no rows taking turns")
+  local a,ta=crafts(raw) local b,tb=crafts(steps)
+  assert(ta==tb, "same number of crafts")
+  for k,v in pairs(a) do assert(b[k]==v, "same crafts of "..k) end
+  assert(steps[1].from==raw[1].from and steps[#steps].to==raw[#raw].to, "same skill range")
+  for i=2,#steps do assert(steps[i].from==steps[i-1].to and steps[i].r~=steps[i-1].r, "rows follow each other, no repeats") end
+  assert(#shop==#rawShop, "shopping list unchanged")
+  local dyn=steps[1]
+  assert(dyn.r.name~="Rough Blasting Powder" and dyn.from==1, "the row is the recipe that uses the powder")
+  local pw for sr,k in pairs(dyn.sub) do if sr.name=="Rough Blasting Powder" then pw=k end end
+  assert(pw and pw>=dyn.crafts, "its powder counted along the way")
+  -- a long first step isn't pulled into the run after it; plain plans are left alone
+  local A={name="A",itemId=1,reagents={}} local B={name="B",itemId=2,reagents={{id=1,n=1}}} local C={name="C",itemId=3,reagents={}}
+  local f=FA.FoldSteps({{r=A,crafts=5,from=1,to=6},{r=B,crafts=1,from=6,to=7},{r=A,crafts=1,from=7,to=8},{r=B,crafts=1,from=8,to=9},{r=C,crafts=4,from=9,to=13}})
+  assert(#f==3 and f[1].r==A and f[1].crafts==5 and f[2].r==B and f[2].crafts==2 and f[2].sub[A]==1 and f[2].from==6 and f[2].to==9 and f[3].r==C, "long first step stays")
+  local g=FA.FoldSteps({{r=A,crafts=3,from=1,to=4},{r=C,crafts=1,from=4,to=5},{r=A,crafts=1,from=5,to=6},{r=C,crafts=1,from=6,to=7}})
+  assert(#g==4, "unrelated recipes aren't folded")
+  FA.ItemPrice=oIP
+  print("0.9.61 plan rows taking turns ok")
+end
+-- 0.9.61: buying what the shopping list says doesn't change the plan or the list (Kerry, Dec 11, Engineering
+-- 1 to 75: "Shopping list keeps changing... I buy 8.. it refreshes and says I need 10")
+do
+  local FA=ForeverArtisan
+  local en=loadedFrames["ForeverArtisan_Engineering"].ns
+  local c=en.CharRec()
+  local saved, savedPicks, savedSkill = c.recipes, c.planPicks, c.skill
+  local oPL=FA.ProfessionListLoaded FA.ProfessionListLoaded=function() return false end
+  local function R(name,item,gray,re,makes) local r={name=name,itemId=item,grayAt=gray,learned=true,makes=makes or 1,reagents={}}
+    for i=1,#re,2 do r.reagents[#r.reagents+1]={id=re[i],n=re[i+1],name="item"..re[i]} end return r end
+  c.recipes={
+    ["Rough Blasting Powder"]=R("Rough Blasting Powder",4357,40,{2835,1}),
+    ["Rough Dynamite"]=R("Rough Dynamite",4358,60,{4357,1,2589,1},2),
+    ["Handful of Copper Bolts"]=R("Handful of Copper Bolts",4359,60,{2840,1}),
+    ["Rough Copper Bomb"]=R("Rough Copper Bomb",4360,90,{2840,1,4359,1,4357,2,2589,1},2),
+    ["Copper Tube"]=R("Copper Tube",4361,110,{2840,2,2880,1}),
+    ["Crude Scope"]=R("Crude Scope",4405,120,{4361,1,774,1,4359,1})}
+  c.planPicks=nil c.skill=1
+  local ids={2835,2589,2840,2880,774,4357,4358,4359,4360,4361,4405}
+  local oc={} for _,id in ipairs(ids) do oc[id]=COUNTS[id]; COUNTS[id]=nil end
+  local oIP=FA.ItemPrice
+  local price={[2835]=10,[2589]=8,[2840]=20,[2880]=10,[774]=5}
+  FA.ItemPrice=function(id) return price[id] end
+  local function count()
+    local st,sh=en.Plan(75)
+    local n={} for _,x in ipairs(st) do n[x.r.name]=(n[x.r.name] or 0)+x.crafts for sr,k in pairs(x.sub or {}) do n[sr.name]=(n[sr.name] or 0)+k end end
+    local need={} for _,e in ipairs(sh) do if e.id then need[e.id]=e.need end end
+    return n, need
+  end
+  local function same(a,b,what) for k,v in pairs(a) do assert(b[k]==v, what..": "..tostring(k).." was "..tostring(v).." now "..tostring(b[k])) end
+    for k,v in pairs(b) do assert(a[k]==v, what..": "..tostring(k).." is new ("..tostring(v)..")") end end
+  local n1,need1=count()
+  assert(en.Skill()==1 and next(n1), "an Engineering plan from 1")
+  -- buy it in three trips: half of everything, then all of it, then a few spare
+  for _,f in ipairs({0.5,1,1.3}) do
+    for id,n in pairs(need1) do if price[id] then COUNTS[id]=math.floor(n*f) end end
+    local n2,need2=count()
+    same(n1,n2,"crafts after buying x"..f) same(need1,need2,"needs after buying x"..f)
+  end
+  -- a real price drop still moves it: copper bars almost free makes bolts and tubes the cheap way up
+  price[2840]=1 price[2880]=1
+  local n3=count()
+  local moved=false for k,v in pairs(n3) do if n1[k]~=v then moved=true end end
+  assert(moved, "clearly cheaper: the plan switches")
+  FA.ItemPrice=oIP FA.ProfessionListLoaded=oPL
+  for _,id in ipairs(ids) do COUNTS[id]=oc[id] end
+  c.recipes, c.planPicks, c.skill = saved, savedPicks, savedSkill
+  print("0.9.61 buying the list keeps the plan ok")
+end
+-- 0.9.61: a plan's note on the goals window wraps instead of being cut off (Kerry: "Goals cutting out text again")
+do
+  local T=ForeverArtisan.Track
+  assert(T._WrapRows(100,316)==1 and T._WrapRows(316,316)==2 and T._WrapRows(560,316)==2 and T._WrapRows(700,316)==3 and T._WrapRows(nil,316)==1, "rows a note takes")
+  print("0.9.61 goals note wraps ok")
+end
+-- 0.9.61: every crafting profession: buying from the shopping list, in any pieces, never changes the plan
+-- or what the list asks for (Kerry, Dec 11, after Engineering and then Alchemy moved: "Can you make sure
+-- it's not doing this for all tradeskills?"). Recipes from the built-in lists, made-up prices and bags.
+do
+  local FA=ForeverArtisan
+  local seed=12345
+  local function rnd(n) seed=(seed*1103515245+12345)%2147483648 return seed%n end
+  local oPL,oIP=FA.ProfessionListLoaded,FA.ItemPrice
+  FA.ProfessionListLoaded=function() return false end
+  local report=os.getenv("FA_FUZZ_REPORT")
+  local fails,runs=0,0
+  local function snapshot(ns,target)
+    local st,sh=ns.Plan(target)
+    local n,need={},{}
+    for _,x in ipairs(st) do local k=x.crafts or x.cooks n[x.r.name]=(n[x.r.name] or 0)+k for sr,q in pairs(x.sub or {}) do n[sr.name]=(n[sr.name] or 0)+q end end
+    for _,e in ipairs(sh) do if e.id then need[e.id]=e.need end end
+    return n,need,sh
+  end
+  local function diff(a,b) for k,v in pairs(a) do if b[k]~=v then return tostring(k).." was "..tostring(v).." now "..tostring(b[k]) end end
+    for k,v in pairs(b) do if a[k]==nil then return tostring(k).." is new ("..tostring(v)..")" end end end
+  for _,m in ipairs({"Alchemy","Blacksmithing","Cooking","Enchanting","Engineering","FirstAid","Leatherworking","Tailoring"}) do
+    local ns=loadedFrames["ForeverArtisan_"..m].ns
+    local c=ns.CharRec()
+    local saved,savedPicks,savedSkill=c.recipes,c.planPicks,c.skill
+    for trial0=1,6*(tonumber(os.getenv('FA_FUZZ_PASSES')) or 1) do local trial=(trial0-1)%6+1
+      local live=ns.Skill()
+      local own=(m=="Cooking" or m=="FirstAid") and live
+      local start=own or ({1,1,40,90,150,210})[trial]
+      local recs,ids={},{}
+      for name,r in pairs(ns.SeedRecipes()) do
+        if (r.grayAt or 0)>start and r.reagents and #r.reagents>0 and rnd(10)<8 then
+          recs[name]={name=name,itemId=r.itemId,makes=r.makes,grayAt=r.grayAt,reagents=r.reagents,tools=nil,seen=r.seen,group=r.group,learned=true}
+          for _,g in ipairs(r.reagents) do if g.id then ids[g.id]=true end end
+          if r.itemId then ids[r.itemId]=true end
+        end
+      end
+      c.recipes=recs c.planPicks=nil if not own then c.skill=start end
+      local oc={} for id in pairs(ids) do oc[id]=COUNTS[id] COUNTS[id]=nil end
+      -- some trials start with things already in the bags (a gatherer's herbs, leftovers)
+      if trial%2==0 then for id in pairs(ids) do if rnd(6)==0 then COUNTS[id]=1+rnd(30) end end end
+      local salt=trial*31
+      if trial==6 then FA.ItemPrice=function() return nil end
+      else FA.ItemPrice=function(id) if type(id)~="number" then return nil end return 5+((id+salt)*7919)%97 end end
+      local target=math.min(300,start+60)
+      local n1,need1,sh=snapshot(ns,target)
+      if next(n1) then
+        runs=runs+1
+        local why
+        local n0,need0=snapshot(ns,target)
+        why=diff(n1,n0) or diff(need1,need0)
+        if why then why="planning twice: "..why end
+        local round=0
+        while not why and round<8 do
+          round=round+1
+          local bought=false
+          for _,e in ipairs(sh) do
+            local have=math.max(0,COUNTS[e.id or 0] or 0)
+            if e.id and not e.tool and not e.craft and (os.getenv('FA_FUZZ_ALT') or not e.alt) and e.need>(e.have or 0) and rnd(3)>0 then
+              local k=1+rnd(math.max(1,e.need-(e.have or 0)))
+              if round==8 then k=e.need+3 end
+              COUNTS[e.id]=have+k bought=true
+            end
+          end
+          local n2,need2,sh2=snapshot(ns,target)
+          why=diff(n1,n2) or diff(need1,need2)
+          if why then why="after buying (round "..round.."): "..why end
+          sh=sh2
+          if not bought and round<7 then round=7 end
+        end
+        if why then fails=fails+1 if report then print("FUZZ "..m.." trial "..trial.." from "..start..": "..why) else error(m.." trial "..trial.." from "..start..": "..why) end end
+      end
+      for id in pairs(ids) do COUNTS[id]=oc[id] end
+    end
+    c.recipes,c.planPicks,c.skill=saved,savedPicks,savedSkill
+  end
+  FA.ProfessionListLoaded,FA.ItemPrice=oPL,oIP
+  assert(runs>=30, "plans to check: "..runs)
+  if report then print("FUZZ fails "..fails.." of "..runs) end
+  assert(fails==0, fails.." plans moved")
+  print("0.9.61 buying never moves a plan, all professions ok")
+end
+-- 0.9.61: a recipe from the basics points to a trainer who takes beginners, not the nearer <Expert Alchemist>
+-- who turns them away (Kerry, Alchemy 15: "Sending me to dr marsh for training. He does not train")
+do
+  local FA=ForeverArtisan
+  local V=FA.Vendors
+  local oH,oS=V.hitsForLink,V.sortHits
+  local marsh={n="Doctor Marsh",t="Expert Alchemist",s="The Apothecarium"}
+  local felben={n="Doctor Martin Felben",t="Journeyman Alchemist Trainer",s="The Apothecarium"}
+  local plain={n="Some Trainer",s="Elsewhere"}
+  local level=15
+  V.hitsForLink=function() return { {npc=marsh,item={train=true,sk="Alchemy "..level,p=50}}, {npc=felben,item={train=true,sk="Alchemy "..level,p=45}} } end
+  V.sortHits=function(h) return h end -- Marsh is nearer
+  local t=FA.TrainableRecipe("Alchemy","Elixir of Minor Strength")
+  assert(t and t.npc==felben and t.at==15, "the basics: Felben, not Marsh: "..tostring(t and t.npc and t.npc.n))
+  level=140
+  t=FA.TrainableRecipe("Alchemy","Elixir of Fire Power")
+  assert(t and t.npc==marsh, "past the basics: the nearest one, as before")
+  level=15
+  V.hitsForLink=function() return { {npc=marsh,item={train=true,sk="Alchemy 15",p=50}} } end
+  t=FA.TrainableRecipe("Alchemy","Elixir of Minor Strength")
+  assert(t and t.npc==marsh, "nobody else teaches it: still named")
+  local o=FA.BasicsFirst({ {npc=marsh},{npc=plain},{npc=felben} })
+  assert(o[1].npc==plain and o[2].npc==felben and o[3].npc==marsh, "order kept, high titles last")
+  V.hitsForLink,V.sortHits=oH,oS
+  print("0.9.61 basics trainer first ok")
+end
+-- 0.9.61: with a plan popped out, buying everything on its list doesn't turn Track all off: what the plan
+-- needs next still shows (Kerry: "Says I need to make 5 more... but nothing is on shopping list")
+do
+  local FA=ForeverArtisan
+  local T=FA.Track
+  local oIsOn,oGT=FA.PlanPop.IsOn,GetTime
+  local clock=1000 GetTime=function() return clock end
+  local oa,ob=COUNTS[990001],COUNTS[990002]
+  local function shop() for _,g in ipairs(T.Lines()) do if g.title=="Testplan shopping" then return g end end end
+  for _,on in ipairs({true,false}) do
+    FA.PlanPop.IsOn=function(p) if p=="Testplan" then return on end return oIsOn(p) end
+    COUNTS[990001]=0 COUNTS[990002]=2
+    T.TrackAll("Testplan", { {id=990001,name="Vialish",need=5,have=0} })
+    assert(shop() and #shop().lines==1, "the list shows")
+    COUNTS[990001]=5 T.Lines() clock=clock+60 T.Lines() -- bought, and the done line has dropped off
+    assert(not shop(), "bought: the list is empty")
+    T.Sync("Testplan", { {id=990001,name="Vialish",need=5,have=5}, {id=990002,name="Rootish",need=10,have=2} })
+    local g=shop()
+    if on then assert(g and #g.lines==1 and g.lines[1].id==990002 and g.lines[1].have==2 and g.lines[1].want==10, "the plan's next need shows")
+    else assert(not g, "no plan on screen: a finished list stays finished") end
+    T.UntrackAll("Testplan") clock=clock+60
+    -- settings from before 0.9.61: the plan is out, Track all is off, nothing tracked. The list comes back.
+    T.Sync("Testplan", { {id=990002,name="Rootish",need=10,have=2} })
+    if on then assert(shop() and #shop().lines==1, "plan out, nothing tracked: the list follows it again")
+    else assert(not shop(), "no plan out: nothing joins") end
+    T.UntrackAll("Testplan") clock=clock+60
+  end
+  FA.PlanPop.IsOn,GetTime=oIsOn,oGT COUNTS[990001],COUNTS[990002]=oa,ob
+  print("0.9.61 list follows the plan after it's bought ok")
+end
+-- 0.9.61: the goals window counts your bags; what's in the bank is noted, and the line stays until it's
+-- in your bags (Kerry, Alchemy: 2 Earthroot in the bags, 8 in the bank, 8 needed, and no shopping list)
+do
+  local FA=ForeverArtisan
+  local T=FA.Track
+  local oBank,oGT=FA.BankCount,GetTime
+  local clock=5000 GetTime=function() return clock end
+  local bank={[990011]=8,[990012]=0}
+  FA.BankCount=function(id) if bank[id] then return bank[id],true end return oBank(id) end
+  local oa,ob=COUNTS[990011],COUNTS[990012]
+  COUNTS[990011]=2 COUNTS[990012]=9
+  local function shop() for _,g in ipairs(T.Lines()) do if g.title=="Testbank shopping" then return g end end end
+  -- the module's "have" counts bags + bank (10 of 8): it used to look finished and never showed
+  T.TrackAll("Testbank", { {id=990011,name="Rootish",need=8,have=10}, {id=990012,name="Vialish",need=9,have=9} })
+  local g=shop()
+  assert(g and #g.lines==1 and g.lines[1].id==990011, "the banked one shows, the one in your bags doesn't")
+  local l=g.lines[1]
+  assert(l.have==2 and l.want==8 and not l.done and l.note=="8 in bank", "2 / 8 (8 in bank): "..tostring(l.have).." "..tostring(l.note))
+  assert(T._LineText(l):find("2 / 8") and T._LineText(l):find("8 in bank"), T._LineText(l))
+  clock=clock+60 assert(shop() and #shop().lines==1, "it stays while it's in the bank")
+  COUNTS[990011]=10 bank[990011]=0 -- fetched
+  T.Lines() clock=clock+60 T.Lines()
+  assert(not shop(), "in your bags: done and gone")
+  T.UntrackAll("Testbank")
+  FA.BankCount,GetTime=oBank,oGT COUNTS[990011],COUNTS[990012]=oa,ob
+  print("0.9.61 goals count bags, note the bank ok")
+end
+-- 0.9.61: a tall note on the Progress tab pushes the plan and the shopping list down instead of running
+-- over the first row; capped, the goals window names the next rank's trainer first (Kerry, Alchemy 75 / 75:
+-- "text overwriting again. Not showing location of next trainer")
+do
+  local FA=ForeverArtisan
+  for _,m in ipairs({"Alchemy","Blacksmithing","Cooking","Enchanting","Engineering","FirstAid","Leatherworking","Tailoring"}) do
+    local src=io.open("ForeverArtisan_"..m.."/UI.lua","rb"):read("*a")
+    assert(src:find("p.planBox:SetPoint(\"TOPLEFT\", 0, -100 - shift)",1,true) and src:find("-238 - addPlan * ROW_H - shift",1,true), m..": plan and list move with the note")
+    assert(src:find("return RefreshProgressPage(p) end",1,true) and src:find("rows = popRows",1,true), m..": laid out again; next trainer row")
+  end
+  print("0.9.61 tall note moves the plan; next trainer on goals ok")
+end
+-- 0.9.61: the skill typed in "Plan to skill" is kept per character (a reload or a new rank doesn't stretch the plan)
+do
+  for _,m in ipairs({"Alchemy","Blacksmithing","Cooking","Enchanting","Engineering","FirstAid","Leatherworking","Tailoring"}) do
+    local ns=loadedFrames["ForeverArtisan_"..m].ns
+    local c=ns.CharRec()
+    local sk,sp=c.skill,c.planTarget
+    local oPL=ForeverArtisan.ProfessionListLoaded ForeverArtisan.ProfessionListLoaded=function() return false end
+    local live=ns.Skill()
+    if not live then c.skill=75 live=75 end
+    ns.SetPlanTarget(live+25)
+    assert(ns.PlanTarget()==live+25 and c.planTarget==live+25, m..": kept")
+    ns.FreshPlan() assert(ns.PlanTarget()==live+25, m..": a fresh plan keeps the target")
+    ns.SetPlanTarget(live) assert(ns.PlanTarget()==nil and c.planTarget==nil, m..": reached: forgotten")
+    c.skill,c.planTarget=sk,sp ForeverArtisan.ProfessionListLoaded=oPL
+    local src=io.open("ForeverArtisan_"..m.."/UI.lua","rb"):read("*a")
+    local _,n=src:gsub("view%.target or %(ns%.PlanTarget and ns%.PlanTarget%(%)%) or default","")
+    assert(n==2 and src:find("ns.SetPlanTarget(n)",1,true) and src:find("if again and ns.FreshPlan then",1,true), m..": the tab and the goals window use it")
+  end
+  print("0.9.61 plan target kept ok")
 end
 print("SUITE OK")

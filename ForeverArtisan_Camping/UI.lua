@@ -22,6 +22,14 @@ local function BuildMainPage(p)
 
   Header(p, -58, "Your camp items")
   p.rows = MakeRows(p, 11, -78, true)
+  -- right-click a row: queue its camp item, like a craft in a profession window (0.9.61)
+  for _, row in ipairs(p.rows) do
+    row.queueHint = true
+    row:SetScript("OnClick", function(self, button)
+      local d = self.data
+      if button == "RightButton" and d and d.onQueue then d.onQueue() end
+    end)
+  end
   p.empty = Text(p, "GameFontDisable", "TOPLEFT", 20, -82); p.empty:SetWidth(420)
 
   p.checks = {
@@ -31,7 +39,7 @@ local function BuildMainPage(p)
       function() return S().readyMsg end, function(v) S().readyMsg = v end),
   }
   local help = Text(p, "GameFontDisableSmall", "BOTTOMLEFT", 20, 18, p, "BOTTOMLEFT"); help:SetWidth(430)
-  help:SetText("One camp item per player per fire. Placing one puts all of yours on a one-hour cooldown.")
+  help:SetText("One camp item per player per fire. Placing one puts all of yours on a one-hour cooldown. Right-click a camp item to queue it.")
 end
 
 local function RefreshMainPage(p)
@@ -55,9 +63,13 @@ local function RefreshMainPage(p)
       tip = tip .. ("\nYour first camp item comes at skill %d."):format(ns.TIERS[1])
     end
     if r.next and r.blueprint then tip = tip .. "\nTiers 2 and 3 need a Blueprint as well as the skill." end
-    local craft, label, off, actTip, actTipTitle
+    local craft, label, off, actTip, actTipTitle, queue, recipe
     if r.now then
       craft = function() ns.OpenCraft(r.prof, r.line, r.now) end
+      queue = function() ns.Queue(r.prof, r.now) end
+      -- with a recipe on the row, Core adds the "Right-click to queue it" line to the tooltip
+      recipe = ns.QueueRecipe(r.prof, r.now)
+      if not recipe then tip = tip .. ("\nRight-click to queue it, once your %s window has been opened."):format(r.prof) end
       if r.mats then
         tip = tip .. "\n\nTo make one:\n" .. table.concat(r.mats, "\n")
         if (r.can or 0) > 0 then
@@ -75,7 +87,8 @@ local function RefreshMainPage(p)
       end
     end
     data[#data + 1] = { icon = r.icon, left = left, right = right, tipTitle = r.now or r.prof, tip = tip,
-      act = label, onAct = craft, actOff = off, actTip = actTip, actTipTitle = actTipTitle }
+      act = label, onAct = craft, actOff = off, actTip = actTip, actTipTitle = actTipTitle,
+      onQueue = queue, recipe = recipe }
   end
   Fill(p.rows, data, 0)
   p.empty:SetText(#data == 0 and "Learn a profession to get a camp item. Every profession but Cooking has one." or "")

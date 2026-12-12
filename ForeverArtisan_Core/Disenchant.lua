@@ -4,6 +4,9 @@
 -- your own disenchants that checks the rules against what Forever really gives.
 -- No item list: the result follows from the item's quality, item level and armor/weapon (the game's rules,
 -- one table of item-level bands below), so it works for every item, Forever's new ones too.
+-- The one exception: items the game's own data marks "can't be disenchanted" (NoDisenchantData.lua: the
+-- wands enchanters make, PvP rank gear), plus any item the game has told you "cannot be disenchanted"
+-- (remembered from then on, for items newer than that data).
 --   FA.DisenchantInfo(item)            { { id, min, max, chance, kind }, ... }, band key; nil if it can't be disenchanted
 --   FA.DisenchantValue(item)           expected copper after the AH cut, missing (names with no price yet)
 --   FA.DisenchantTipLines(tt, item)    adds the lines to a tooltip
@@ -91,6 +94,19 @@ local function itemIdOf(item)
   if type(item) == "string" then return tonumber(item:match("item:(%d+)")) or tonumber(item) end
 end
 
+-- the game's "can't be disenchanted" list (NoDisenchantData.lua: the wands enchanters make, PvP rank gear...)
+local function NO_DE(id) return FA.NoDisenchantData and FA.NoDisenchantData[id] or false end
+-- the game said "cannot be disenchanted" for these
+local function learned()
+  ForeverArtisanSettings = ForeverArtisanSettings or {}
+  ForeverArtisanSettings.noDE = ForeverArtisanSettings.noDE or {}
+  return ForeverArtisanSettings.noDE
+end
+function FA.CantDisenchant(item)
+  local id = itemIdOf(item)
+  return id ~= nil and (NO_DE(id) or learned()[id]) or false
+end
+
 local function band(list, ilvl)
   for i, b in ipairs(list) do if ilvl <= b.to then return b, i end end
 end
@@ -98,6 +114,7 @@ end
 -- quality, item level, weapon?, or nil (not cached yet, or not something you can disenchant)
 local function facts(item)
   if not (GetItemInfo and item) then return nil end
+  if FA.CantDisenchant(item) then return nil end
   local _, _, quality, ilvl, _, _, _, _, equipLoc, _, _, classID = GetItemInfo(item)
   if not quality then return nil end
   if not classID then
@@ -537,6 +554,26 @@ end
 local flushChat = flush
 FA._DisenchantTest = { setPending = function(p) pending = p end, chat = onChatLoot, flush = flushChat }
 
+-- the game said no: remember the item so its tooltip stops offering a disenchant
+local CANT = {}
+for _, k in ipairs({ "SPELL_FAILED_CANT_BE_DISENCHANTED", "ERR_CANT_BE_DISENCHANTED" }) do
+  if type(_G[k]) == "string" then CANT[_G[k]] = true end
+end
+local function onError(a1, a2)
+  local msg = type(a2) == "string" and a2 or a1
+  if type(msg) ~= "string" or (FA.IsSecret and FA.IsSecret(msg)) then return end
+  if not (CANT[msg] or msg:lower():find("cannot be disenchanted", 1, true)) then return end
+  local now = GetTime()
+  local link = (lastSent and now - lastSent.at < 3 and lastSent.link) or (lastUsed and now - lastUsed.at < 3 and lastUsed.link)
+  local id = link and itemIdOf(link)
+  if not id or NO_DE(id) then return end
+  learned()[id] = true
+  lastSent, lastUsed, pending = nil, nil, nil
+  dbg("the game won't disenchant " .. link .. "; its tooltip won't offer it again")
+end
+FA._DisenchantTest.error = onError
+FA._DisenchantTest.used = function(link) lastUsed = { link = link, at = GetTime() } end
+
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_LOGIN")
 ev:SetScript("OnEvent", function(_, event, ...)
@@ -559,8 +596,10 @@ ev:SetScript("OnEvent", function(_, event, ...)
     ev:RegisterEvent("LOOT_READY")
     ev:RegisterEvent("LOOT_OPENED")
     ev:RegisterEvent("CHAT_MSG_LOOT")
+    ev:RegisterEvent("UI_ERROR_MESSAGE")
     return
   end
+  if event == "UI_ERROR_MESSAGE" then pcall(onError, ...) return end
   if event == "LOOT_READY" or event == "LOOT_OPENED" then pcall(readLoot) return end
   if unit ~= "player" or not isDE(spellID) then return end
   if event == "UNIT_SPELLCAST_SENT" then

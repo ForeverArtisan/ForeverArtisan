@@ -961,7 +961,7 @@ local function LogCatch(items, fromChat)
   if #items == 0 then return end
   lastLootAt, castAt = now, nil
   local zone, sub, mapID, x, y = Where()
-  local z = ZoneRec()
+  local z, zkey = ZoneRec()
   local rank, mod = FishingSkill()
   local lure = LureLeft() > 0 and 1 or 0
   local h, m = GetGameTime()
@@ -987,6 +987,7 @@ local function LogCatch(items, fromChat)
   if #entry.items == 0 then return end
   z.catches = z.catches + 1
   z.lastSeen = Today()
+  if ns.CastResult then ns.CastResult(zkey, false) end
   -- only a catch read from chat takes more chat lines; the loot window already listed everything
   lastEntry, lastEntryAt = fromChat and { entry = entry, z = z } or nil, now
   local raw = db.raw
@@ -1064,7 +1065,8 @@ for _, e in ipairs({ "ADDON_LOADED", "PLAYER_ENTERING_WORLD", "PLAYER_EQUIPMENT_
   "PLAYER_SOFT_INTERACT_CHANGED", "LOOT_CLOSED", "UPDATE_INVENTORY_DURABILITY", "UPDATE_BINDINGS", "CHAT_MSG_LOOT" }) do Reg(e) end
 for _, e in ipairs({ "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_STOP" }) do RegPlayer(e) end
 
-local ESCAPED = { [ERR_FISH_ESCAPED or "Fish escaped!"] = true, [ERR_FISH_NOT_HOOKED or "No fish are hooked."] = true }
+local FISH_AWAY = ERR_FISH_ESCAPED or "Fish escaped!"
+local ESCAPED = { [FISH_AWAY] = true, [ERR_FISH_NOT_HOOKED or "No fish are hooked."] = true }
 
 ev:SetScript("OnEvent", function(_, e, a1, a2, a3, ...)
   if e == "ADDON_LOADED" and a1 == ADDON then
@@ -1189,7 +1191,11 @@ ev:SetScript("OnEvent", function(_, e, a1, a2, a3, ...)
     CheckPole()
   elseif e == "UI_ERROR_MESSAGE" or e == "UI_INFO_MESSAGE" then
     local msg = type(a2) == "string" and a2 or a1
-    if ESCAPED[msg] then local z = ZoneRec(); z.escaped = z.escaped + 1; castAt = nil end
+    if ESCAPED[msg] then
+      local z, zkey = ZoneRec(); z.escaped = z.escaped + 1; castAt = nil
+      -- only a fish that got away counts toward the warning, not a click before the bite
+      if msg == FISH_AWAY and ns.CastResult then ns.CastResult(zkey, true) end
+    end
     if type(msg) == "string" and msg:lower():find("fishing pole") then CheckPole(true) end
   end
 end)

@@ -25,9 +25,56 @@ end
 FA.NEUTRAL_CUT = 0.15
 
 -- One price memory per realm and Auction House: your faction's, or the goblin houses' ("Neutral").
+-- The realm name can come back empty (Forever, some moments after login), which used to file prices
+-- under "-Horde" next to "<realm>-Horde": two half memories, each read only some of the time (0.9.61).
+-- An empty name now means the last one seen; once it's known, the "-..." memories are merged into it.
+local function RealmName()
+  ForeverArtisanSettings = ForeverArtisanSettings or {}
+  local s = ForeverArtisanSettings
+  local r = GetRealmName and GetRealmName()
+  if type(r) == "string" and not Secret(r) and r ~= "" then
+    local first = s.lastRealm ~= r
+    s.lastRealm = r
+    if first and FA.MergePriceOrphans then pcall(FA.MergePriceOrphans) end
+    return r
+  end
+  -- never seen it yet: the old "-Horde" memory, merged once the name shows up
+  return s.lastRealm or ""
+end
+FA.RealmName = RealmName
+-- prices: the newer entry wins; history: days the full memory lacks are added
+local function MergeOrphans(tbl, kind)
+  local realm = ForeverArtisanSettings and ForeverArtisanSettings.lastRealm
+  if type(tbl) ~= "table" or not realm then return end
+  for key, old in pairs(tbl) do
+    if type(key) == "string" and key:sub(1, 1) == "-" and type(old) == "table" then
+      local full = realm .. key
+      tbl[full] = tbl[full] or {}
+      local new = tbl[full]
+      for id, e in pairs(old) do
+        if type(e) == "table" then
+          if kind == "prices" then
+            local cur = new[id]
+            if not cur or (e.t or 0) > (cur.t or 0) then new[id] = e end
+          else
+            new[id] = new[id] or {}
+            for d, v in pairs(e) do if new[id][d] == nil then new[id][d] = v end end
+          end
+        end
+      end
+      tbl[key] = nil
+    end
+  end
+end
+FA.MergePriceOrphans = function()
+  local s = ForeverArtisanSettings
+  if not (s and s.lastRealm) then return end
+  MergeOrphans(s.prices, "prices")
+  MergeOrphans(s.market, "market")
+end
+
 local function HouseKey(neutral)
-  local realm = (GetRealmName and GetRealmName()) or "realm"
-  if Secret(realm) then realm = "realm" end
+  local realm = RealmName()
   local faction = (UnitFactionGroup and UnitFactionGroup("player")) or ""
   if Secret(faction) then faction = "" end
   return realm .. "-" .. (neutral and "Neutral" or faction)
@@ -353,7 +400,7 @@ end
 ev:SetScript("OnEvent", function(_, e, a1)
   if e ~= "PLAYER_LOGIN" then T.ev[e] = (T.ev[e] or 0) + 1 end
   local t0 = Clock()
-  if e == "PLAYER_LOGIN" then Prune(); PruneHistory()
+  if e == "PLAYER_LOGIN" then pcall(FA.MergePriceOrphans); Prune(); PruneHistory()
   elseif e == "REPLICATE_ITEM_LIST_UPDATE" then ReadReplicate(); return
   elseif e == "AUCTION_ITEM_LIST_UPDATE" then ReadLegacyPage()
   elseif e == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" or e == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then ReadBrowse()
@@ -502,6 +549,8 @@ function FA.RankTrainer(prof, rankName)
     end
   end
   if V.sortHits then all = V.sortHits(all) or all end
+  -- learning the profession itself: a trainer who takes beginners first (0.9.61, FA.BasicsFirst)
+  if rankName == "Apprentice" and FA.BasicsFirst then all = FA.BasicsFirst(all) end
   local h = all[1]
   if h then return h.npc.n .. ", " .. (h.npc.s or h.npc.z or "?"), h.npc.seed, h.npc end
   -- Still nobody: the nearest trainer of the profession you've met or passed who can teach it (0.9.60;
@@ -605,8 +654,12 @@ function FA.AHPrice(id)
   -- Auctionator keeps one price list for every house on the realm, so a scan at Booty Bay, Gadgetzan or
   -- Everlook replaces your faction's prices. When a goblin house saw this item after your own house
   -- did, Auctionator's price is the goblin one: use what your own house last showed instead.
+  -- Only when that goblin visit is at least as recent as Auctionator's scan, though: a goblin price
+  -- from weeks ago doesn't make today's scan a goblin one (0.9.61; Kerry: Rumsey Rum Black Label showed
+  -- worth 50c, a 3-week-old price, while Auctionator had 2s 90c from today).
   local n = Store(true)[id]
-  if ah and n and (n.t or 0) > ((e and e.t) or 0) then
+  local nAge = n and math.floor((time() - (n.t or 0)) / 86400)
+  if ah and n and (n.t or 0) > ((e and e.t) or 0) and (age == nil or nAge <= age) then
     if not e then return end
     ah, age, src = nil, nil, nil
   end
