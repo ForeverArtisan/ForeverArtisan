@@ -916,6 +916,8 @@ function ns.LearnFrom()
     for _, r in ipairs(h.ranks or {}) do
       local n = r:lower()
       if n:find("apprentice", 1, true) and n:find(prof, 1, true) then return h.npc end
+      -- "Apprentice Blacksmith": Forever's spelling for some professions (0.9.62)
+      if ForeverArtisan.IsRankLine and ForeverArtisan.IsRankLine(r, PROF, "Apprentice") then return h.npc end
     end
   end
   -- no Apprentice trainer on file: the closest trainer for it you've met or passed
@@ -939,15 +941,18 @@ end
 ---------------------------------------------------------------- where to train next
 -- A trainer you've met (Trade Contacts) wins. Otherwise the Classic answer, marked as such.
 local RANK_AT = { [75] = { "Journeyman", 50, 10 }, [150] = { "Expert", 125, 20 }, [225] = { "Artisan", 200, 35 } }
+-- Journeyman comes from a trainer titled Expert or higher: a Journeyman-titled trainer only teaches
+-- Apprentice on Forever (0.9.62; Snarl <Expert Blacksmith> teaches Journeyman, Basil Frye <Journeyman
+-- Blacksmith> doesn't).
 local ADVICE = {
   Horde = {
-    [75]  = "Journeyman: any Enchanting trainer (needs 50, level 10).",
+    [75]  = "Journeyman: a trainer titled Expert Enchanter or higher (needs 50, level 10).",
     [150] = "Expert: Hgarth, Sun Rock Retreat, Stonetalon Mountains, on the cliff above town (needs 125, level 20). Godan, Teg Dawnstrider and Lavinia Crowe only teach Journeyman.",
     [225] = "Artisan: Annora, inside Uldaman. Fastest from the back entrance in the eastern Badlands: clear the scorpids in her room and she appears. Needs 200, level 35.",
     [300] = "Top rank. Nothing left to train.",
   },
   Alliance = {
-    [75]  = "Journeyman: any Enchanting trainer (needs 50, level 10).",
+    [75]  = "Journeyman: a trainer titled Expert Enchanter or higher (needs 50, level 10).",
     [150] = "Expert: Kitta Firewind, Tower of Azora, Elwynn Forest, top floor (needs 125, level 20).",
     [225] = "Artisan: Annora, inside Uldaman. Fastest from the back entrance in the eastern Badlands: clear the scorpids in her room and she appears. Needs 200, level 35.",
     [300] = "Top rank. Nothing left to train.",

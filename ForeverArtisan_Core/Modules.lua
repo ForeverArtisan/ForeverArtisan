@@ -1894,6 +1894,7 @@ NEWS = {
   { "0.9.59", "Fixed a Lua error that popped up when players died near you, in battlegrounds, dungeons and groups." },
   { "0.9.60", "Every crafting profession names the trainer for your next rank, with a Waypoint. Tools you make yourself, like the Runed Silver Rod, say how to make them, and the shopping list adds a line to learn them. Leveling plans use more trainer recipes, and say whose trainer list to open when they can't. Fishing no longer fights other addons over the soft-target setting." },
   { "0.9.61", "Leveling plans show one row when two recipes take turns, remember the skill you typed, and send beginners to a trainer who teaches the basics. The goals window counts your bags (bank noted), keeps following your plan and names your next trainer. Fishing: gold an hour per spot, and a warning when fish keep getting away." },
+  { "0.9.62", "Your next rank's trainer is the right one: specialists like Armorsmiths and Shadoweave Tailors are skipped, and the trainer lists you open count in every profession. Plans that could use more trainer recipes say whose list to open and how many recipes it adds." },
 }
 
 local function verNum(v)

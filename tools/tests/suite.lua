@@ -5872,7 +5872,17 @@ do
     ["Old Thing"]={ name="Old Thing", learned=false, grayAt=120, reagents={{id=4,n=1}} } }
   local h=FA.PlanGapHint("Tailoring", recs, {A}, 150, 225, nil, known, {"Pattern: "})
   print("GAP", h)
-  assert(h and h:find("^1 recipe that could skill you up between 155 and 225 isn't",1) and h:find("Open Josef Gregorian's trainer list (Undercity) once",1,true), tostring(h))
+  assert(h=="Open Josef Gregorian's list (Undercity) once to add 1 more recipe to this plan.", tostring(h))
+  -- 0.9.62: no trainer known says which profession's trainer, never "aren't on any trainer list"
+  local h2=FA.PlanGapHint("Tailoring", recs, {A}, 150, 225, nil, function() end, {"Pattern: "})
+  assert(h2=="Open a Tailoring trainer's list once (no need to learn anything) to add 1 more recipe to this plan.", tostring(h2))
+  local recs2={ ["Known Thing"]=A, ["Bag Thing"]=recs["Bag Thing"], ["Other Bag"]={ name="Other Bag", learned=false, grayAt=210, reagents={{id=5,n=1}} } }
+  local h3=FA.PlanGapHint("Tailoring", recs2, {A}, 150, 225, nil, function() end, {"Pattern: "})
+  assert(h3 and h3:find("to add 2 more recipes to this plan.",1,true), tostring(h3))
+  for _, t in ipairs({h, h2, h3}) do
+    assert(not t:find("aren't on any",1,true) and not t:find("isn't on any",1,true) and not t:find("only uses what you know",1,true), t)
+  end
+  print("0.9.62 plan gap hint wording ok")
   assert(FA.PlanGapHint("Tailoring", recs, {A, recs["Bag Thing"]}, 150, 225, nil, known)==nil, "in the plan already: no hint")
   assert(FA.PlanGapHint("Tailoring", recs, {A}, 225, 225, nil, known)==nil, "nothing to plan: no hint")
   V.hitsForLink, V.sortHits, V.trainers, FA.RecipeWhere = oH, oS, oT, oW
@@ -6488,5 +6498,109 @@ do
     assert(n==2 and src:find("ns.SetPlanTarget(n)",1,true), m..": the tab and the goals window use it")
   end
   print("0.9.61 plan target kept ok")
+end
+-- 0.9.62: a specialist (Okothos Ironrager <Armorsmith>) is never the rank trainer, unless their list has the rank
+do
+  local FA=ForeverArtisan
+  local V=FA.Vendors
+  local oH, oS, oT, oN = V.hitsForLink, V.sortHits, V.trainers, V.nearestTrainer
+  local okothos={ n="Okothos Ironrager", t="Armorsmith", key="trainer:okothos", s="Valley of Honor", z="Orgrimmar", m=1454, x=75, y=34 }
+  local saru={ n="Saru Steelfury", t="Blacksmithing Trainer", key="trainer:saru", s="Valley of Honor", z="Orgrimmar", m=1454, x=82, y=23 }
+  local lists={}
+  V.hitsForLink=function(_, key) return lists[key] or {} end
+  V.sortHits=function(h) return h end
+  -- no list has Journeyman: the nearest trainer who can teach it, never the Armorsmith next door
+  V.trainers=function(p) if p=="Blacksmithing" then return {{npc=okothos},{npc=saru}} end return {} end
+  local where, _, npc = FA.RankTrainer("Blacksmithing", "Journeyman")
+  assert(npc==saru, "skip the Armorsmith: "..tostring(where))
+  V.trainers=function(p) if p=="Blacksmithing" then return {{npc=okothos}} end return {} end
+  where, _, npc = FA.RankTrainer("Blacksmithing", "Journeyman")
+  assert(npc==nil, "only the Armorsmith met: nobody, not him: "..tostring(where))
+  -- the Blacksmithing module falls back to its own advice, not Okothos
+  local bns=loadedFrames["ForeverArtisan_Blacksmithing"].ns
+  local w2, _, n2 = bns.TrainerFor("Journeyman")
+  assert(n2==nil and not tostring(w2):find("Okothos",1,true), "Blacksmithing tab: "..tostring(w2))
+  -- his saved list has the rank: then he counts
+  lists["Journeyman Blacksmithing"]={{npc=okothos}}
+  assert(FA.ListsRank(okothos, "Blacksmithing", "Journeyman") and FA.TrainerCanTeach(okothos, "Journeyman", false, "Blacksmithing"), "listed: ok")
+  where, _, npc = FA.RankTrainer("Blacksmithing", "Journeyman")
+  assert(npc==okothos, "listed rank: "..tostring(where))
+  lists={}
+  -- titles in every profession; a Master Axesmith is not a Master trainer
+  for _, title in ipairs({"Armorsmith","Weaponsmith","Master Axesmith","Master Hammersmith","Master Swordsmith",
+      "Dragonscale Leatherworker","Elemental Leatherworker","Tribal Leatherworker","Gnome Engineering Trainer","Gnomish Engineer","Goblin Engineering Trainer",
+      "Master Gnome Engineer","Master Goblin Engineer","Master Dragonscale Leatherworker","Master Elemental Leatherworker",
+      "Master Tribal Leatherworker","Tribal Leatherworking Trainer","Master Shadoweave Tailor"}) do
+    assert(FA.SpecialistTrainer({t=title}), title)
+    assert(FA.TrainerCanTeach({n="X", t=title}, "Artisan", true, "Blacksmithing")==false, title.." can't teach Artisan")
+  end
+  for _, title in ipairs({"Blacksmithing Trainer","Master Blacksmith","Expert Leatherworker","Engineering Trainer","Artisan Tailor",
+      "Master Tailor","Master Engineer","Master Leatherworking Trainer","Master Alchemist","Expert Blacksmith"}) do
+    assert(not FA.SpecialistTrainer({t=title}), title.." is a rank trainer")
+  end
+  -- the title-rank fallback skips a Master Hammersmith whose list shows a lower rank
+  local ham={ n="Hammer Guy", t="Master Hammersmith", key="trainer:ham", m=1, x=1, y=1 }
+  lists["Expert Blacksmithing"]={{npc=ham}}
+  V.trainers=function() return {} end
+  where, _, npc = FA.RankTrainer("Blacksmithing", "Artisan")
+  assert(npc==nil, "Hammersmith is not an Artisan trainer: "..tostring(where))
+  lists={}
+  -- nearestTrainer (learning the profession) skips specialists too
+  V.hitsForLink, V.sortHits, V.trainers = oH, oS, oT
+  local cns=loadedFrames["ForeverArtisan_Contacts"].ns
+  local oNT=cns.NearestTrainerHits
+  cns.NearestTrainerHits=function() return {{npc=okothos},{npc=saru}} end
+  assert(V.nearestTrainer("Blacksmithing")==saru, "nearest: skip the Armorsmith")
+  cns.NearestTrainerHits=function() return {{npc=okothos}} end
+  assert(V.nearestTrainer("Blacksmithing")==nil, "nearest: only the Armorsmith: nobody")
+  cns.NearestTrainerHits=oNT
+  V.nearestTrainer=oN
+  -- Undercity, Artisan Tailoring: Josephine Lister <Master Shadoweave Tailor> is nearer than Daryl Stack, not his stand-in
+  local jos={ n="Josephine Lister", t="Master Shadoweave Tailor", key="trainer:jos", m=1458, x=86, y=22 }
+  local daryl={ n="Daryl Stack", t="Master Tailor", key="trainer:daryl", m=1424, x=64, y=21 }
+  V.hitsForLink, V.sortHits = function() return {} end, function(h) return h end
+  V.trainers=function(p) if p=="Tailoring" then return {{npc=jos},{npc=daryl}} end return {} end
+  where, _, npc = FA.RankTrainer("Tailoring", "Artisan")
+  assert(npc==daryl, "Artisan Tailoring: Daryl, not the Shadoweave tailor: "..tostring(where))
+  V.hitsForLink, V.sortHits, V.trainers = oH, oS, oT
+  print("0.9.62 specialist trainers skipped for ranks ok")
+end
+-- 0.9.62: Forever's rank spellings on trainer lists ("Journeyman Blacksmith", "Apprentice Engineer") count
+do
+  local FA=ForeverArtisan
+  local V=FA.Vendors
+  local oH, oS, oT, oSe = V.hitsForLink, V.sortHits, V.trainers, V.search
+  local snarl={ n="Snarl", t="Expert Blacksmith", key="trainer:snarl", s="Valley of Honor", m=1454, x=79.5, y=23.1 }
+  local okothos={ n="Okothos Ironrager", t="Armorsmith", key="trainer:okothos", m=1454, x=79.8, y=24 }
+  local lists={ ["journeyman blacksmith"]={{npc=snarl}} }
+  V.hitsForLink=function(_, key) return lists[(key or ""):lower()] or {} end
+  V.sortHits=function(h) return h end
+  V.trainers=function() return {{npc=okothos}} end
+  local where, _, npc = FA.RankTrainer("Blacksmithing", "Journeyman")
+  assert(npc==snarl and where=="Snarl, Valley of Honor", "Snarl's list counts: "..tostring(where))
+  assert(FA.ListsRank(snarl, "Blacksmithing", "Journeyman"), "ListsRank: Journeyman Blacksmith")
+  for prof, line in pairs({ Alchemy="Journeyman Alchemist", Engineering="Apprentice Engineer", Cooking="Journeyman Cook",
+      Tailoring="Journeyman Tailoring", Enchanting="Expert Enchanting", Leatherworking="Journeyman Leatherworking" }) do
+    assert(FA.IsRankLine(line, prof, (line:match("^(%a+)"))), line)
+  end
+  assert(not FA.IsRankLine("Journeyman Blacksmith", "Alchemy", "Journeyman"), "other profession")
+  assert(not FA.IsRankLine("Apprentice Blacksmith", "Blacksmithing", "Journeyman"), "other rank")
+  -- learning the profession: a trainer whose list says "Apprentice Blacksmith"
+  local dwukk={ n="Dwukk", t="Journeyman Blacksmith", key="trainer:dwukk", m=1411, x=52, y=40 }
+  V.search=function() return {{ npc=dwukk, ranks={"Apprentice Blacksmith"} }} end
+  local bns=loadedFrames["ForeverArtisan_Blacksmithing"].ns
+  assert(bns.LearnFrom()==dwukk, "LearnFrom: Apprentice Blacksmith")
+  V.hitsForLink, V.sortHits, V.trainers, V.search = oH, oS, oT, oSe
+  print("0.9.62 Forever rank spellings ok")
+end
+-- 0.9.62: with no trainer known, the Journeyman advice says who teaches it (not "any trainer")
+do
+  for m, noun in pairs({ Alchemy="Alchemist", Blacksmithing="Blacksmith", Enchanting="Enchanter", Engineering="Engineer", Leatherworking="Leatherworker", Tailoring="Tailor" }) do
+    local f=io.open(ROOT.."/ForeverArtisan_"..m.."/"..m..".lua"); local src=f:read("*a"); f:close()
+    assert(not src:find("Journeyman: any "..m.." trainer",1,true), m..": old advice")
+    local _, c = src:gsub("Journeyman: a trainer titled Expert "..noun.." or higher %(needs 50, level 10%)%.", "")
+    assert(c==2, m..": both factions")
+  end
+  print("0.9.62 Journeyman advice ok")
 end
 print("SUITE OK")

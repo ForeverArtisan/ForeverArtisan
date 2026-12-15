@@ -520,11 +520,56 @@ end
 -- Undercity, because the first spelling found only her and the second was never looked at.)
 -- Returns "Name, Place", from the built-in list?, npc
 local RANK_ORDER = { Journeyman = 1, Expert = 2, Artisan = 3, Master = 4 }
+
+-- Specialization trainers teach their specialty, not the ranks (0.9.62; Kerry, Dec 14: Blacksmithing
+-- 75/75 named Okothos Ironrager <Armorsmith> for Journeyman, "Okothos doesn't train this"). Matched
+-- by the words in the title, every profession: a "Master Axesmith" is not a Master trainer.
+local SPECIALIST = { "armorsmith", "weaponsmith", "axesmith", "hammersmith", "swordsmith",
+  "dragonscale", "elemental leather", "tribal leather", "gnomish", "gnome engineer", "goblin engineer",
+  "shadoweave", "mooncloth", "spellfire" } -- Josephine Lister <Master Shadoweave Tailor>, Undercity
+function FA.SpecialistTrainer(npc)
+  local t = npc and type(npc.t) == "string" and npc.t:lower()
+  if not t then return false end
+  for _, w in ipairs(SPECIALIST) do if t:find(w, 1, true) then return true end end
+  return false
+end
+-- How a rank shows on a trainer's list. Forever names some by the craft and some by the crafter:
+-- "Journeyman Tailoring", "Expert Enchanting", but "Journeyman Blacksmith" (Snarl, Valley of Honor),
+-- "Journeyman Alchemist", "Apprentice Engineer", "Journeyman Cook" (0.9.62: those lists never counted,
+-- so FA guessed from titles). Every spelling counts.
+local RANK_NOUNS = { Alchemy = "Alchemist", Blacksmithing = "Blacksmith", Engineering = "Engineer", Cooking = "Cook",
+  Leatherworking = "Leatherworker", Tailoring = "Tailor", Enchanting = "Enchanter" }
+function FA.RankKeys(prof, rankName)
+  local keys = { prof .. " (" .. rankName .. ")", rankName .. " " .. prof }
+  if RANK_NOUNS[prof] then keys[#keys + 1] = rankName .. " " .. RANK_NOUNS[prof] end
+  return keys
+end
+-- one line of a trainer's list is this rank of this profession, any spelling
+function FA.IsRankLine(line, prof, rankName)
+  local l = type(line) == "string" and line:lower() or ""
+  for _, k in ipairs(FA.RankKeys(prof, rankName)) do if l == k:lower() then return true end end
+  return false
+end
+-- whether a trainer's saved list has a rank, any spelling ("Journeyman Blacksmith")
+function FA.ListsRank(npc, prof, rankName)
+  local V = FA.Vendors
+  if not (npc and prof and rankName and V and V.hitsForLink) then return false end
+  local k = npc.key or npc.id or npc.n
+  for _, key in ipairs(FA.RankKeys(prof, rankName)) do
+    local ok, hits = pcall(V.hitsForLink, nil, key)
+    for _, h in ipairs(ok and type(hits) == "table" and hits or {}) do
+      local hk = h.npc and (h.npc.key or h.npc.id or h.npc.n)
+      if hk ~= nil and hk == k then return true end
+    end
+  end
+  return false
+end
+
 function FA.RankTrainer(prof, rankName)
   local V = FA.Vendors
   if not (V and V.hitsForLink and prof and rankName) then return end
   local all, seen = {}, {}
-  for _, key in ipairs({ prof .. " (" .. rankName .. ")", rankName .. " " .. prof }) do
+  for _, key in ipairs(FA.RankKeys(prof, rankName)) do
     local ok, hits = pcall(V.hitsForLink, nil, key)
     for _, h in ipairs(ok and type(hits) == "table" and hits or {}) do
       local k = h.npc and (h.npc.key or h.npc.id or h.npc.n)
@@ -538,12 +583,13 @@ function FA.RankTrainer(prof, rankName)
   if #all == 0 then
     local want = RANK_ORDER[rankName]
     for _, low in ipairs(want and { "Apprentice", "Journeyman", "Expert" } or {}) do
-      for _, key in ipairs({ prof .. " (" .. low .. ")", low .. " " .. prof }) do
+      for _, key in ipairs(FA.RankKeys(prof, low)) do
         local ok, hits = pcall(V.hitsForLink, nil, key)
         for _, h in ipairs(ok and type(hits) == "table" and hits or {}) do
           local k = h.npc and (h.npc.key or h.npc.id or h.npc.n)
           local tr = h.npc and type(h.npc.t) == "string" and RANK_ORDER[h.npc.t:match("^(%a+)")]
-          if k and not seen[k] and tr and tr > want then seen[k] = true; all[#all + 1] = h end
+          local spec = FA.SpecialistTrainer and FA.SpecialistTrainer(h.npc)
+          if k and not seen[k] and tr and tr > want and not spec then seen[k] = true; all[#all + 1] = h end
         end
       end
     end
@@ -568,7 +614,10 @@ end
 -- Gathering titles don't follow that ("Apprentice Herbalist" Faruza teaches Artisan): only rank words
 -- from Journeyman up count.
 -- strict: the title has to show it (Expert and up from the main tabs, 0.9.60).
-function FA.TrainerCanTeach(npc, rankName, strict)
+-- prof: a specialist (Armorsmith, Master Axesmith, Tribal Leatherworker, Gnome Engineering...) only
+-- when their saved list has the rank (0.9.62).
+function FA.TrainerCanTeach(npc, rankName, strict, prof)
+  if FA.SpecialistTrainer(npc) then return FA.ListsRank(npc, prof, rankName) end
   local t = npc and type(npc.t) == "string" and npc.t or ""
   if t:find("^Junior ") then return false end
   local tr = RANK_ORDER[t:match("^(%a+)") or ""]
@@ -585,10 +634,10 @@ function FA.NearestRankCapable(prof, rankName, strict)
   end
   if not hits then
     local ok, n = pcall(V and V.nearestTrainer or function() end, prof)
-    return ok and n and FA.TrainerCanTeach(n, rankName, strict) and n or nil
+    return ok and n and FA.TrainerCanTeach(n, rankName, strict, prof) and n or nil
   end
   for _, h in ipairs(hits) do
-    if h.npc and FA.TrainerCanTeach(h.npc, rankName, strict) then return h.npc end
+    if h.npc and FA.TrainerCanTeach(h.npc, rankName, strict, prof) then return h.npc end
   end
 end
 

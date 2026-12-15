@@ -547,6 +547,8 @@ function ns.LearnFrom()
     for _, r in ipairs(h.ranks or {}) do
       local n = r:lower()
       if n:find("apprentice", 1, true) and n:find(prof, 1, true) then return h.npc end
+      -- "Apprentice Blacksmith": Forever's spelling for some professions (0.9.62)
+      if ForeverArtisan.IsRankLine and ForeverArtisan.IsRankLine(r, "Cooking", "Apprentice") then return h.npc end
     end
   end
   -- no Apprentice trainer on file: the closest trainer for it you've met or passed

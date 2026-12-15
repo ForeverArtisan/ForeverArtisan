@@ -776,10 +776,14 @@ FA.Vendors = {
   counts = function() if ns.ContactCounts then return ns.ContactCounts() end return 0, 0, 0, 0 end,
   waypoint = function(npc) if npc then ns.SetWaypoint(npc) end end,
   scoutOn = function() return ns.ScoutOn and ns.ScoutOn() end,
-  -- closest trainer you've met or passed for a profession ("Enchanting"), or nil
+  -- closest trainer you've met or passed for a profession ("Enchanting"), or nil. Callers want someone
+  -- who teaches the profession's ranks, so specialists (Armorsmith, Tribal Leatherworker) are skipped
+  -- (0.9.62); the Search tab's nearest-trainer list still shows them.
   nearestTrainer = function(trade)
-    local h = ns.NearestTrainerHits and ns.NearestTrainerHits(trade)[1]
-    return h and h.npc or nil
+    for _, h in ipairs(ns.NearestTrainerHits and ns.NearestTrainerHits(trade) or {}) do
+      if h.npc and not (FA.SpecialistTrainer and FA.SpecialistTrainer(h.npc)) then return h.npc end
+    end
+    return nil
   end,
   -- every trainer you've met or passed for a profession, nearest first (Core: skip ones that can't teach a rank)
   trainers = function(trade) return ns.NearestTrainerHits and ns.NearestTrainerHits(trade) or {} end,

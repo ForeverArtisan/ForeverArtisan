@@ -1,5 +1,11 @@
 # ForeverArtisan changelog
 
+## 0.9.62 (2026-12-14)
+- Changed: when a leveling plan could use recipes from a trainer whose list you haven't opened, the note now says what to do and what you get: "Open Basil Frye's list (Undercity) once to add 18 more recipes to this plan." With no trainer known yet, it names the profession: "Open a Blacksmithing trainer's list once (no need to learn anything) to add 18 more recipes to this plan."
+- Fixed: a specialist trainer could be named as your trainer for the next rank. At Blacksmithing 75/75, FA sent you to Okothos Ironrager <Armorsmith> for Journeyman, and he doesn't teach it. Specialists (Armorsmith, Weaponsmith, the Master Axe, Hammer and Swordsmiths, Dragonscale, Elemental and Tribal Leatherworkers, Gnome and Goblin Engineering, Shadoweave, Mooncloth and Spellfire Tailors) are skipped for ranks now, in every profession, unless their trainer list shows that rank. That covers the main tab, the Progress tab's Train line and the goals window.
+- Fixed: a trainer list you opened didn't count toward finding your next rank's trainer in Blacksmithing, Alchemy, Engineering and Cooking. Forever lists those ranks as "Journeyman Blacksmith", "Journeyman Alchemist", "Apprentice Engineer" and "Journeyman Cook", and FA only looked for "Journeyman Blacksmithing" and the like, so it guessed from trainer titles instead. Every spelling counts now, for the next rank and for learning a profession.
+- Fixed: with no trainer known for Journeyman, the main tab said "any Blacksmithing trainer". On Forever a trainer titled Journeyman only teaches Apprentice, so it now says "a trainer titled Expert Blacksmith or higher". Same in Alchemy, Enchanting, Engineering, Leatherworking and Tailoring.
+
 ## 0.9.61 (2026-12-12)
 - Fixed: the skill you type in "Plan to skill" was forgotten on a /reload or relog, so the plan jumped to your rank's cap. After training Journeyman, a plan to 100 became a plan to 150 and the shopping list grew with it. The number you typed is kept for that character now, until you reach it or type another.
 - Fixed: on a Progress tab, a long note above the plan (capped at 75 plus the trainer-list note) ran over the first plan row. The plan and the shopping list move down to make room now, in all eight crafting professions.

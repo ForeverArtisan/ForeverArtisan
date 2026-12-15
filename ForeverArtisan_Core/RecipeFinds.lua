@@ -546,13 +546,18 @@ function ForeverArtisan.PlanGapHint(prof, recs, cands, from, to, skip, known, pr
   local who
   local _, _, npc = ForeverArtisan.RankTrainer and ForeverArtisan.RankTrainer(prof, rank)
   if not npc and known and cap then npc = known(cap) end
-  if npc and npc.n then who = npc.n .. "'s trainer list (" .. (npc.s or npc.z or "?") .. ")" end
+  if npc and npc.n then who = npc.n .. "'s list (" .. (npc.s or npc.z or "?") .. ")" end
   -- a trainer you've opened before: their list may have been read at a lower skill (Expert and Artisan
   -- trainers only show what you're close to), so open it again
   local met = npc and npc.key and not npc.seed
-  return ("%d %s that could skill you up between %d and %d %s on any trainer list ForeverArtisan has, so this plan only uses what you know. Open %s%s (no need to learn anything) and plan again."):format(
-    n, n == 1 and "recipe" or "recipes", lo, to, n == 1 and "isn't" or "aren't",
-    who or ("the list of a trainer who teaches " .. rank .. " " .. prof), met and " again" or " once")
+  -- action first, then what you get; never "FA doesn't have it" (0.9.62; Kerry, Dec 14: "Makes it
+  -- sound like we are missing stuff")
+  local more = ("%d more %s"):format(n, n == 1 and "recipe" or "recipes")
+  if who then
+    return ("Open %s %s to add %s to this plan."):format(who, met and "again" or "once", more)
+  end
+  return ("Open a %s trainer's list %s (no need to learn anything) to add %s to this plan."):format(
+    prof, met and "again" or "once", more)
 end
 
 ---------------------------------------------------------------- recipe colors you've seen
