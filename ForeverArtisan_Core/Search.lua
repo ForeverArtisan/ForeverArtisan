@@ -125,6 +125,7 @@ local function ContactRows(q)
       if d.npc or d.id then
         local teach = d.train or d.trainer
         out[#out + 1] = { icon = d.icon, id = d.id, npc = d.npc, left = d.left, teach = teach, place = d.place,
+          dropOrQuest = d.how == "drop" or d.how == "quest",
           right = (d.right or "") .. ((d.tail and d.tail ~= "") and ("  " .. d.tail) or ""),
           tipFn = d.tipFn, tip = d.tip,
           item = (d.id and not d.train) and { id = d.id, name = (d.left or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("  .*$", "") } or nil,
@@ -142,7 +143,22 @@ local function Trainers(q)
 end
 local function Contacts(q)
   local out = {}
-  for _, d in ipairs(ContactRows(q)) do if not d.teach and not d.place then out[#out + 1] = d end end
+  for _, d in ipairs(ContactRows(q)) do if not d.teach and not d.place and not d.dropOrQuest then out[#out + 1] = d end end
+  return out
+end
+-- Questie's recipes nobody sells: they drop, or a quest gives them. Not "Vendors" (0.9.63, Kerry Dec 23:
+-- "Plans: Dark Iron Pulverizer ... Drops from Grizzle" sat under Vendors)
+local function Drops(q)
+  local out = {}
+  for _, d in ipairs(ContactRows(q)) do
+    if d.dropOrQuest and not d.teach and not d.place then
+      -- the heading already says it drops, so every row here says where, the same way ("Drops from
+      -- Grizzle, Blackrock Depths" -> "Grizzle, Blackrock Depths"; "Quest from" -> "Quest:"). Kerry Dec 23:
+      -- one short row between two "Drops from" rows read oddly. "Drops from 23 kinds of mobs" keeps it.
+      d.right = d.right and d.right:gsub("Drops from (%D)", "%1", 1):gsub("Quest from ", "Quest: ", 1) or nil
+      out[#out + 1] = d
+    end
+  end
   return out
 end
 -- innkeepers, flight masters, banks, auctioneers, stable masters (Questie's), nearest first
@@ -159,11 +175,17 @@ local GROUPS = {
   { key = "places", title = "Nearest innkeepers, flights and banks", fn = Places },
   { key = "trainers", title = "Learn from a trainer", fn = Trainers },
   { key = "contacts", title = "Vendors", fn = Contacts },
+  { key = "drops", title = "Drops and quest rewards", fn = Drops },
 }
 
 function FA.SearchAll(q, expanded)
   q = type(q) == "string" and q:lower():gsub("^%s+", ""):gsub("%s+$", "") or ""
   if #q < FA.SEARCH_MIN then return {} end
+  -- Right after login or /reload, Questie's recipe list isn't read yet (it waits 12 s so login doesn't
+  -- stutter), and Questie's vendors and drops were missing with no hint (Kerry, Dec 23). A search reads
+  -- it now: from the saved copy that's instant; the first time after a Questie update it reads in the
+  -- background, the search says so, and redraws when it's done (0.9.63).
+  if FA.QDB and FA.QDB.BuildRecipeIndex then pcall(FA.QDB.BuildRecipeIndex) end
   local out = {}
   lastQ, lastRows = nil, nil -- contacts can change between searches: ask once per search
   for _, g in ipairs(GROUPS) do

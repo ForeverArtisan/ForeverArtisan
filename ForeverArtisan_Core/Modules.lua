@@ -26,22 +26,17 @@ local DisableAO = A.DisableAddOn or DisableAddOn
 local intent = {}
 
 -- Is this addon turned on for the character you're playing?
+-- What you changed in the panel this session first. Otherwise: no module loads on demand, so a loaded
+-- module is on, and one that isn't loaded didn't load at login: it's off for this character (or can't
+-- load), and a reload won't change that. 0.9.63: this used to ask the game by character name, but on
+-- Forever UnitName gives "Aunt" while the game keeps the character as "Aunt-Banks", and the answer came
+-- back "on", so modules turned off for one character showed "Reload to apply" forever.
 local function isEnabled(name)
   if intent[name] ~= nil then return intent[name] end
-  local _, _, _, loadable, reason = GetInfo(name)
-  if reason == "DISABLED" then return false end
-  if IsLoaded(name) then return true end
-  local who = UnitName("player")
-  local ok, state
-  if A.GetAddOnEnableState then
-    ok, state = pcall(A.GetAddOnEnableState, name, who)
-    if not (ok and type(state) == "number") then ok, state = pcall(A.GetAddOnEnableState, who, name) end
-  elseif GetAddOnEnableState then
-    ok, state = pcall(GetAddOnEnableState, who, name)
-  end
-  if ok and type(state) == "number" then return state == 2 end
-  return loadable and true or false
+  local loaded = A.IsAddOnLoaded or IsAddOnLoaded
+  return loaded(name) and true or false
 end
+FA.ModuleEnabled = isEnabled -- for the tests
 
 -- Turn an addon on or off for this character and for all characters,
 -- so a per-character setting can't quietly keep it off.
@@ -1660,6 +1655,17 @@ function FA.RefreshSearch()
       r.right:SetWidth(0); r.left:SetWidth(0)
       local rw = tonumber(r.right.GetStringWidth and r.right:GetStringWidth()) or 0
       local lw = tonumber(r.left.GetStringWidth and r.left:GetStringWidth()) or 0
+      -- too long for one row: the detail's last "  ·  " parts go first ("Questie", "today", "built-in";
+      -- the hover still has them), so names and places aren't cut mid-word (0.9.63, Kerry Dec 23:
+      -- "Pattern: Filigreed Shadow Leg..." next to "...Shadowfang Keep  ·  Q...")
+      local right = d.right or ""
+      while lw + rw > avail do
+        local shorter = right:match("^(.*)  ·  ")
+        if not shorter then break end
+        right = shorter .. ((shorter:find("|c", 1, true) and not shorter:find("|r$")) and "|r" or "")
+        r.right:SetText(right)
+        rw = tonumber(r.right.GetStringWidth and r.right:GetStringWidth()) or 0
+      end
       if lw + rw > avail then
         -- a long detail is cut to 60%, or to what a short name leaves
         if rw > avail * 0.6 then
@@ -1684,7 +1690,9 @@ function FA.RefreshSearch()
       .. GREY .. "Missing a price or a vendor? Scan the Auction House, and talk to vendors and trainers you pass.|r") or "")
   end
   search.foot:ClearAllPoints(); search.foot:SetPoint("BOTTOMLEFT", 20, 14)
-  search.foot:SetText(#list > search.fit and "Scroll for more  ·  Esc or a tab clears the search" or "Esc or a tab clears the search")
+  local loading = FA.QDB and FA.QDB.IndexState and FA.QDB.IndexState() == "building"
+  search.foot:SetText((loading and "Questie's vendors and drops are still loading...")
+    or (#list > search.fit and "Scroll for more  ·  Esc or a tab clears the search" or "Esc or a tab clears the search"))
 end
 
 -- /fa find <words>: open the panel with the search filled in
@@ -1895,6 +1903,7 @@ NEWS = {
   { "0.9.60", "Every crafting profession names the trainer for your next rank, with a Waypoint. Tools you make yourself, like the Runed Silver Rod, say how to make them, and the shopping list adds a line to learn them. Leveling plans use more trainer recipes, and say whose trainer list to open when they can't. Fishing no longer fights other addons over the soft-target setting." },
   { "0.9.61", "Leveling plans show one row when two recipes take turns, remember the skill you typed, and send beginners to a trainer who teaches the basics. The goals window counts your bags (bank noted), keeps following your plan and names your next trainer. Fishing: gold an hour per spot, and a warning when fish keep getting away." },
   { "0.9.62", "Your next rank's trainer is the right one: specialists like Armorsmiths and Shadoweave Tailors are skipped, and the trainer lists you open count in every profession. Plans that could use more trainer recipes say whose list to open and how many recipes it adds." },
+  { "0.9.63", "With Questie, recipes that drop in a dungeon say which one, with a Waypoint to its entrance, and search shows Questie's vendors and drops right after you log in. Search puts drops and quest rewards under their own heading and keeps long rows readable. The Modules tab shows a module as off when it's turned off for that character." },
 }
 
 local function verNum(v)
@@ -2090,7 +2099,7 @@ local function help()
   print("  /fa alts on | off  - what your other characters hold, on shopping lists (needs Syndicator)")
   print("  /fa gather on | off  - herb and ore spots in Herbalism and Mining (needs GatherMate2)")
   local hasA = type(_G.Auctionator) == "table"
-  local hasQ = type(rawget(_G, "LibQuestieDB")) == "table"
+  local hasQ = FA.QDB and FA.QDB.Present and FA.QDB.Present() or false
   local hasS = type(rawget(_G, "Syndicator")) == "table"
   local hasG = FA.GatherStatus and FA.GatherStatus() ~= "missing"
   print("  Works best with: Auctionator (" .. (hasA and "installed" or "not installed") .. ") for current prices, Questie ("

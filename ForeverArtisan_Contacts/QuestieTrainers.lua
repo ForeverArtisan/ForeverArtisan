@@ -123,7 +123,7 @@ end
 function ns.BuildQuestieTrainers()
   if state.building or Off() then return end
   local L = Lib()
-  if not L then state.status = rawget(_G, "LibQuestieDB") and "incompatible" or "missing"; return end
+  if not L then state.status = (FA.QDB and FA.QDB.Present and FA.QDB.Present()) and "incompatible" or "missing"; return end
   local cache = ForeverArtisanContactsDB and ForeverArtisanContactsDB.questieCache
   if cache and cache.version == Version() and cache.contract == L.contractVersion and type(cache.list) == "table"
      and cache.schema == SCHEMA then
@@ -161,7 +161,7 @@ function ns.QuestieStatus()
   if state.status == "ready" then return "on", Fitting(state.list) end
   if state.status == "building" then return "reading", 0 end
   if Lib() then return "installed", 0 end
-  if rawget(_G, "LibQuestieDB") then return "incompatible", 0 end
+  if FA.QDB and FA.QDB.Present and FA.QDB.Present() then return "incompatible", 0 end
   -- Questie is loaded but its database isn't ready yet (it builds it after login): not "missing"
   local loaded = (C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
   local ok, isLoaded = pcall(loaded or function() end, "Questie")

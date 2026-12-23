@@ -70,7 +70,7 @@ local function SearchData(results)
         or (it.how == "quest" and it.quest) and ("Quest: " .. it.quest)
         or (it.how == "other") and (RED .. (it.other or "Other faction") .. " only|r" .. GRAY)
         or ("Drops from " .. (it.drops or 0) .. " kinds of mobs")
-      data[#data + 1] = { id = it.id, icon = it.id and Icon(it.id) or 134939, npc = npc,
+      data[#data + 1] = { id = it.id, icon = it.id and Icon(it.id) or 134939, npc = npc, how = it.how,
         left = it.n, right = GRAY .. how .. "  ·  Questie|r", tail = "",
         tipFn = function()
           local lines = { (it.mat and "Sold by " or "") .. how .. (npc and npc.x and ("  (%.1f, %.1f)"):format(npc.x, npc.y) or "") }

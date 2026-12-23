@@ -14,7 +14,7 @@ end
 local CHECKS = {
   { name = "Questie", folder = "QuestieDB", what = "every profession trainer and recipe sources",
     state = function()
-      if type(rawget(_G, "LibQuestieDB")) ~= "table" then return "missing" end
+      if not (FA.QDB and FA.QDB.Present and FA.QDB.Present()) then return "missing" end
       if FA.QDB and FA.QDB.Off() then return "off" end
       if not (FA.QDB and FA.QDB.Lib()) then return "broken" end
       local L = FA.QDB.Lib()

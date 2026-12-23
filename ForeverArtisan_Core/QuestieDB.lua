@@ -11,6 +11,8 @@
 --   FA.QuestieSellers(id)           vendors for your faction who sell an item, with a place on the map
 --   FA.QuestieMaterialSearch(q)     materials sold by a vendor, by name (Trade Contacts search)
 --   FA.QuestieVendorIds()           every vendor of materials: [npcId] = "Horde"/"Alliance"/"Both" (the /fa count)
+local ADDON = ...
+if type(ADDON) ~= "string" or ADDON == "" then ADDON = "ForeverArtisan_Core" end
 local FA = ForeverArtisan
 local QDB = {}
 FA.QDB = QDB
@@ -19,12 +21,44 @@ local CONTRACT = 3
 local BATCH = 500
 local PREFIXES = { "Pattern: ", "Recipe: ", "Plans: ", "Schematic: ", "Formula: ", "Manual: ", "Blueprint: " }
 
+-- Two ways to reach QuestieDB, both supported (0.9.63). QuestieDB 1.1.16 (Dec 2026) added
+-- GetLibQuestieDB(contract, addonName), which knows us by name; the LibQuestieDB global is the older
+-- way and "is going away" (QuestieDB's own config): when it does, players would be told to update
+-- every addon still reading it. So: the new way first, the global only for a QuestieDB without it.
+local viaGet, viaGetFn -- what GetLibQuestieDB gave us, and which GetLibQuestieDB (it's asked once)
+local npcCache = {}
+-- Questie changes QuestieDB's rows while you play (0.9.63): the Darkmoon Faire's NPCs move between
+-- Mulgore and Elwynn, translations, and more. QuestieDB 1.1.16 says when; NPCs we looked up before
+-- that are read again the next time they're needed. Only clears: QuestieDB asks for no reads here.
+local function OnQuestieChanged(changed)
+  if type(changed) == "table" and changed.Npc then
+    for k in pairs(npcCache) do npcCache[k] = nil end
+  end
+end
 function QDB.Lib()
+  local get = rawget(_G, "GetLibQuestieDB")
+  if type(get) == "function" then
+    if viaGetFn ~= get then
+      local ok, L = pcall(get, CONTRACT, ADDON)
+      viaGet = ok and type(L) == "table" and L or nil
+      viaGetFn = get -- asked once, also when refused: QuestieDB tells the player itself, once is enough
+      -- an older QuestieDB without it: lookups stay as they are for the session, as before
+      if viaGet and type(viaGet.RegisterCorrectionsChangedCallback) == "function" then
+        pcall(viaGet.RegisterCorrectionsChangedCallback, ADDON, OnQuestieChanged)
+      end
+    end
+    return viaGet
+  end
   local L = rawget(_G, "LibQuestieDB")
   if type(L) ~= "table" or type(L.RequireContract) ~= "function" then return nil end
   local ok, good = pcall(L.RequireContract, CONTRACT)
   if not ok or not good then return nil end
   return L
+end
+
+-- QuestieDB is installed, the new way or the old, whether or not we can read it (missing vs incompatible)
+function QDB.Present()
+  return type(rawget(_G, "GetLibQuestieDB")) == "function" or type(rawget(_G, "LibQuestieDB")) == "table"
 end
 
 -- the same switch as Trade Contacts' trainers: one "Questie on/off" for the whole suite
@@ -66,6 +100,27 @@ function QDB.ZoneMapOK()
   return next(areaMap or {}) ~= nil
 end
 
+-- Dungeons (0.9.63): [area] = { name, entrance area, x, y }, from QuestieDB's ZoneDB, which keeps each
+-- dungeon's name, its other area ids and its entrances in Forever coordinates. Mobs inside a dungeon
+-- have no outdoor spawn (-1, -1), so this gives them a place: the dungeon, and a waypoint to its door.
+local dungeonMap
+local function Dungeons()
+  if dungeonMap then return dungeonMap end
+  dungeonMap = {}
+  local L = QDB.Lib()
+  local ok, zdb = pcall(function() return L and L.Support and L.Support.Get and L.Support.Get("ZoneDB") end)
+  local t = ok and type(zdb) == "table" and type(zdb.private) == "table" and zdb.private.dungeons
+  for area, d in pairs(type(t) == "table" and t or {}) do
+    local door = type(d) == "table" and type(d[4]) == "table" and d[4][1]
+    if type(d[1]) == "string" and type(door) == "table" and tonumber(door[1]) and tonumber(door[2]) and tonumber(door[3]) then
+      local e = { d[1], door[1], door[2], door[3] }
+      dungeonMap[area] = e
+      for _, alt in ipairs(type(d[2]) == "table" and d[2] or {}) do dungeonMap[alt] = dungeonMap[alt] or e end
+    end
+  end
+  return dungeonMap
+end
+
 local mapNames = {}
 local function MapName(m)
   if mapNames[m] == nil then
@@ -80,7 +135,6 @@ local function Faction(fr)
 end
 
 -- one NPC: name, title, faction, first spawn on a map the game knows
-local npcCache = {}
 function QDB.Npc(id)
   if npcCache[id] ~= nil then return npcCache[id] or nil end
   local L = QDB.Lib()
@@ -104,6 +158,21 @@ function QDB.Npc(id)
       if m and m > 0 and type(p) == "table" and tonumber(p[1]) and p[1] >= 0 then
         out.m, out.x, out.y, out.z = m, p[1], p[2], MapName(m)
         break
+      end
+    end
+    -- only inside a dungeon: its name, and the way to its entrance
+    if not out.m then
+      local areas = {}
+      for area in pairs(type(spawns) == "table" and spawns or {}) do areas[#areas + 1] = area end
+      local _, zone = pcall(L.Npc.zoneID, id)
+      areas[#areas + 1] = tonumber(zone)
+      for _, area in ipairs(areas) do
+        local d = Dungeons()[area]
+        local m = d and QDB.UiMap(d[2])
+        if m and m > 0 then
+          out.m, out.x, out.y, out.z, out.dungeon = m, d[3], d[4], d[1], true
+          break
+        end
       end
     end
   end
@@ -149,6 +218,18 @@ end
 local function HasPrefix(name)
   for _, p in ipairs(PREFIXES) do if name:sub(1, #p) == p then return true end end
   return name:find("^Expert ") or name:find("^Artisan ") -- rank books (Expert Fishing, Expert Cookbook)
+end
+
+-- "ready", "building" or "none": the /fa search says when Questie's part is still loading (0.9.63)
+function QDB.IndexState()
+  return (recipeIndex and "ready") or (building and "building") or "none"
+end
+
+-- a search after this finishes shows Questie's part: redraw it once the current one is drawn
+local function SearchCatchUp()
+  if not FA.RefreshSearch then return end
+  if C_Timer and C_Timer.After then C_Timer.After(0, function() pcall(FA.RefreshSearch) end)
+  else pcall(FA.RefreshSearch) end
 end
 
 function QDB.BuildRecipeIndex()
@@ -200,6 +281,7 @@ function QDB.BuildRecipeIndex()
       Settings().questieRecipes = { version = QDB.Version(), contract = L.contractVersion, index = index,
         mats = mats, vendors = vfac }
       if FA.RefreshPanel then pcall(FA.RefreshPanel) end -- the /fa vendor count
+      SearchCatchUp()
       if type(L.InvalidateCache) == "function" then pcall(L.InvalidateCache, "Item"); pcall(L.InvalidateCache, "Npc") end
     end
   end
@@ -208,6 +290,7 @@ end
 
 function QDB.Reset()
   recipeIndex, matIndex, vendorFaction, building, areaMap = nil, nil, nil, false, nil
+  viaGet, viaGetFn, dungeonMap = nil, nil, nil
   for k in pairs(npcCache) do npcCache[k] = nil end
   for k in pairs(mapNames) do mapNames[k] = nil end
   if ForeverArtisanSettings then ForeverArtisanSettings.questieRecipes = nil end

@@ -6603,4 +6603,252 @@ do
   end
   print("0.9.62 Journeyman advice ok")
 end
+-- 0.9.63: QuestieDB both ways: GetLibQuestieDB (new) first, the LibQuestieDB global (old) as fallback
+do
+  local FA=ForeverArtisan
+  local oG, oL = rawget(_G,"GetLibQuestieDB"), rawget(_G,"LibQuestieDB")
+  local lib={ contractVersion=7, Npc={ GetAllIds=function() return {} end }, Item={ vendors=function() end } }
+  local asked={}
+  -- new way only (the global gone)
+  LibQuestieDB=nil
+  GetLibQuestieDB=function(c, name) asked[#asked+1]={c,name}; if c>=1 and c<=7 then return lib end return nil, "refused" end
+  FA.QDB.Reset()
+  assert(FA.QDB.Lib()==lib, "new way: the library")
+  assert(asked[1][1]==3 and asked[1][2]=="ForeverArtisan_Core", "asks for contract 3 by name: "..tostring(asked[1][2]))
+  assert(FA.QDB.Lib()==lib and #asked==1, "asked once, then kept")
+  assert(FA.QDB.Present(), "present the new way")
+  -- both: the new way wins, the global isn't touched (it may warn the player once it's going away)
+  LibQuestieDB=setmetatable({}, { __index=function() error("read the old global") end })
+  FA.QDB.Reset(); asked={}
+  assert(FA.QDB.Lib()==lib and #asked==1, "both: the new way")
+  -- the new way refuses our contract: nothing, and Questie counts as installed but incompatible
+  local refusals=0
+  GetLibQuestieDB=function() refusals=refusals+1 return nil, "QuestieDB contract mismatch" end
+  FA.QDB.Reset()
+  assert(FA.QDB.Lib()==nil and FA.QDB.Present(), "refused: nil, still present")
+  FA.QDB.Lib(); FA.QDB.Lib()
+  assert(refusals==1, "refused: asked once, not on every lookup ("..refusals..")")
+  local cns=loadedFrames["ForeverArtisan_Contacts"].ns
+  cns.QuestieReset()
+  local st=cns.QuestieStatus(); assert(st=="incompatible", "refused: incompatible, got "..tostring(st))
+  -- old way only (an older QuestieDB)
+  GetLibQuestieDB=nil
+  LibQuestieDB={ contractVersion=3, RequireContract=function(v) return v>=1 and v<=3 end }
+  FA.QDB.Reset()
+  assert(FA.QDB.Lib()==LibQuestieDB and FA.QDB.Present(), "old way still works")
+  -- neither
+  LibQuestieDB=nil; FA.QDB.Reset(); cns.QuestieReset()
+  assert(FA.QDB.Lib()==nil and not FA.QDB.Present(), "neither: missing")
+  GetLibQuestieDB, LibQuestieDB = oG, oL; FA.QDB.Reset(); cns.QuestieReset()
+  print("0.9.63 QuestieDB both ways ok")
+end
+-- 0.9.63: mobs inside a dungeon get its name and a waypoint to its entrance
+do
+  local FA=ForeverArtisan
+  local oG, oL = rawget(_G,"GetLibQuestieDB"), rawget(_G,"LibQuestieDB")
+  local npcs={
+    [14354]={name="Pusillin", sp={[10026]={{-1,-1}}}, zone=2557},          -- an alternative area of Dire Maul
+    [9045]={name="Scarshield Acolyte", sp={[1583]={{-1,-1}}}, zone=1583},  -- Blackrock Spire itself
+    [8001]={name="Outdoor Wolf", sp={[1583]={{-1,-1}}, [17]={{40,50}}}, zone=17}, -- outdoors wins
+    [7777]={name="Nowhere Mob", sp={[9999]={{-1,-1}}}, zone=9999},          -- unknown dungeon: no place
+  }
+  local function field(k) return function(id) return npcs[id] and npcs[id][k] end end
+  local lib={ contractVersion=7,
+    Npc={ name=field("name"), subName=function() end, friendlyToFaction=function() end, spawns=field("sp"), zoneID=field("zone") },
+    Item={ vendors=function() end, npcDrops=function(id) return id==18333 and {14354,9045} or nil end, name=function() return "Test Mat" end },
+    Support={ Get=function(n) return n=="ZoneDB" and { private={
+      areaIdToUiMapId="return {[357]=1444,[51]=1428,[46]=1427,[17]=1413}",
+      dungeons={ [2557]={"Dire Maul",nil,357,{{357,62.1,30.2}}}, [1583]={"Blackrock Spire",{10003},51,{{51,34.9,83.9},{46,21,37.9}}} } } } or nil end } }
+  LibQuestieDB=nil; GetLibQuestieDB=function() return lib end
+  -- Pusillin's area 10026 isn't listed: his zoneID (Dire Maul) is
+  FA.QDB.Reset()
+  local p=FA.QDB.Npc(14354)
+  assert(p and p.z=="Dire Maul" and p.m==1444 and p.x==62.1 and p.y==30.2 and p.dungeon, "Pusillin: Dire Maul, its door in Feralas")
+  local a=FA.QDB.Npc(9045)
+  assert(a and a.z=="Blackrock Spire" and a.m==1428 and a.x==34.9, "Blackrock Spire: its first entrance")
+  local w=FA.QDB.Npc(8001)
+  assert(w and w.m==1413 and w.x==40 and not w.dungeon, "an outdoor spawn wins over a dungeon one")
+  local n=FA.QDB.Npc(7777)
+  assert(n and not n.m and not n.z, "a dungeon QuestieDB doesn't list: no place, as before")
+  -- what a player reads
+  local line=FA.QuestieMaterial(18333)
+  assert(line and line:find("Pusillin, Dire Maul",1,true) and line:find("Scarshield Acolyte, Blackrock Spire",1,true), "drops line names the dungeons: "..tostring(line))
+  -- an older QuestieDB without the dungeon table: as before
+  lib.Support.Get=function() return { private={ areaIdToUiMapId="return {[17]=1413}" } } end
+  FA.QDB.Reset()
+  assert(not FA.QDB.Npc(14354).m, "no dungeon table: no place")
+  GetLibQuestieDB, LibQuestieDB = oG, oL; FA.QDB.Reset()
+  print("0.9.63 dungeon places ok")
+end
+-- 0.9.63: when Questie changes QuestieDB's NPCs (the Darkmoon Faire moves), FA reads them again
+do
+  local FA=ForeverArtisan
+  local oG, oL = rawget(_G,"GetLibQuestieDB"), rawget(_G,"LibQuestieDB")
+  local spot={[12]={{40,70}}} -- Elwynn
+  local cb, regName
+  local lib={ contractVersion=7,
+    RegisterCorrectionsChangedCallback=function(name, fn) regName, cb = name, fn end,
+    Npc={ name=function() return "Faire Vendor" end, subName=function() end, friendlyToFaction=function() return "AH" end,
+      spawns=function() return spot end },
+    Support={ Get=function() return { private={ areaIdToUiMapId="return {[12]=1429,[215]=1412}" } } end } }
+  LibQuestieDB=nil; GetLibQuestieDB=function() return lib end
+  FA.QDB.Reset()
+  assert(FA.QDB.Npc(14828).m==1429, "Elwynn first")
+  assert(regName=="ForeverArtisan_Core" and type(cb)=="function", "subscribes by name")
+  spot={[215]={{36,38}}} -- Questie moves the Faire to Mulgore
+  assert(FA.QDB.Npc(14828).m==1429, "cached until QuestieDB says so")
+  cb({Quest=true})
+  assert(FA.QDB.Npc(14828).m==1429, "a quest change keeps NPCs")
+  cb({Npc=true})
+  local n=FA.QDB.Npc(14828)
+  assert(n.m==1412 and n.x==36, "read again after an NPC change: Mulgore")
+  -- an older QuestieDB without the callback: no error, as before
+  lib.RegisterCorrectionsChangedCallback=nil
+  FA.QDB.Reset()
+  assert(FA.QDB.Lib()==lib, "no callback: still works")
+  GetLibQuestieDB, LibQuestieDB = oG, oL; FA.QDB.Reset()
+  print("0.9.63 Questie changes refresh ok")
+end
+-- 0.9.63: a module turned off for this character in WoW's AddOns list shows "Off", not "Reload to apply"
+do
+  local FA=ForeverArtisan
+  local oIL, oES = C_AddOns.IsAddOnLoaded, C_AddOns.GetAddOnEnableState
+  -- Aunt Banks: the game didn't load Alchemy at login, but asking by name ("Aunt") says "on"
+  C_AddOns.IsAddOnLoaded=function(n) return n~="ForeverArtisan_Alchemy" end
+  C_AddOns.GetAddOnEnableState=function() return 2 end
+  assert(FA.ModuleEnabled("ForeverArtisan_Alchemy")==false, "not loaded at login: off for this character")
+  assert(FA.ModuleEnabled("ForeverArtisan_Cooking")==true, "loaded: on")
+  C_AddOns.IsAddOnLoaded, C_AddOns.GetAddOnEnableState = oIL, oES
+  print("0.9.63 modules off for this character ok")
+end
+-- 0.9.63: a recipe that only drops (or comes from a quest) isn't listed under "Vendors"
+do
+  local FA=ForeverArtisan
+  local oCS=FA.ContactsSearch
+  local npc={ n="Grizzle", z="Blackrock Depths", m=1427, x=34.8, y=85.3 }
+  FA.ContactsSearch=function() return {
+    { id=11610, npc=npc, how="drop", left="Plans: Dark Iron Pulverizer", right="Drops from Grizzle, Blackrock Depths  ·  Questie" },
+    { id=11611, npc={ n="Lokhtos" }, how="sold", left="Plans: Dark Iron Sunderer", right="Sold by Lokhtos" },
+    { id=11612, npc={ n="Questgiver" }, how="quest", left="Plans: Dark Iron Rifle", right="Quest from Questgiver" },
+  } end
+  local got={}
+  for _,g in ipairs(FA.SearchAll("dark iron")) do got[g.key]=g end
+  assert(got.drops and got.drops.title=="Drops and quest rewards" and #got.drops.rows==2, "drops and quests get their own heading")
+  assert(got.contacts and #got.contacts.rows==1 and got.contacts.rows[1].left:find("Sunderer",1,true), "Vendors keeps only what's sold")
+  FA.ContactsSearch=function() return { { id=11610, npc=npc, how="drop", left="Plans: Dark Iron Pulverizer", right="Drops" } } end
+  got={}
+  for _,g in ipairs(FA.SearchAll("pulverizer")) do got[g.key]=g end
+  assert(got.drops and not got.contacts, "drop only: no Vendors heading at all")
+  FA.ContactsSearch=oCS
+  print("0.9.63 search drops heading ok")
+end
+-- 0.9.63: a long search row drops its last "  ·  " parts before cutting words (Kerry Dec 23:
+-- "Pattern: Filigreed Shadow Leg..." and "...Shadowfang Keep  ·  Q...")
+do
+  local rows={}
+  for _,f in ipairs(frames) do
+    local l,r=rawget(f,"left"),rawget(f,"right")
+    if type(l)=="table" and type(r)=="table" and rawget(f,"icon") and f._w==428 then
+      rows[#rows+1]=f
+      for _,fs in ipairs({l,r}) do
+        rawset(fs,"SetWidth",function(x,w) rawset(x,"_fw",w) end)
+        rawset(fs,"GetStringWidth",function(x) local n=#((x._text or ""):gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""))*6 local fw=rawget(x,"_fw") if fw and fw>0 and fw<n then return fw end return n end)
+      end
+    end
+  end
+  local GRAY="|cff9d9d9d"
+  local oSA=ForeverArtisan.SearchAll
+  ForeverArtisan.SearchAll=function() return {{ key="drops", title="Drops and quest rewards", total=1, more=0, rows={
+    { id=4352, npc={n="Fel Steed"}, left="Pattern: Filigreed Shadow Leggings", right=GRAY.."Drops from Fel Steed, Shadowfang  ·  Questie|r" } } }} end
+  run("FOREVERARTISAN","find filigreed")
+  ForeverArtisan.SearchAll=oSA
+  local hit
+  for _,f in ipairs(rows) do if f._shown and rawget(f,"data") then hit=f end end
+  assert(hit, "row shown")
+  local lw=rawget(hit.left,"_fw") or hit.left:GetStringWidth()
+  assert(lw>=#"Pattern: Filigreed Shadow Leggings"*6, "the whole name shows: "..tostring(lw))
+  local rt=hit.right._text
+  assert(rt:find("Drops from Fel Steed, Shadowfang",1,true) and not rt:find("Questie",1,true), "the Questie tag went first: "..rt)
+  assert(rt:sub(-2)=="|r", "color still closed")
+  assert(lw+hit.right:GetStringWidth()<=428-22-10, "fits")
+  run("FOREVERARTISAN","find")
+  _G.ForeverArtisanPanel:Hide()
+  print("0.9.63 long search rows ok")
+end
+-- 0.9.63: under "Drops and quest rewards" every row says where the same way: "Drops from" goes, since
+-- the heading says it (Kerry Dec 23: one short row between two "Drops from" rows read oddly)
+do
+  local FA=ForeverArtisan
+  local GRAY="|cff9d9d9d"
+  local oCS=FA.ContactsSearch
+  FA.ContactsSearch=function() return {
+    { id=1, npc={n="Bloodmage Thalnos"}, how="drop", left="Pattern: Filigreed Shadow Gown", right=GRAY.."Drops from Bloodmage Thalnos, Scarlet Monastery  ·  Questie|r" },
+    { id=3, npc={n="Fel Steed"}, how="drop", left="Pattern: Short", right=GRAY.."Drops from Fel Steed, Shadowfang Keep  ·  Questie|r" },
+    { id=4, how="drop", left="Pattern: Many", right=GRAY.."Drops from 23 kinds of mobs  ·  Questie|r" },
+    { id=2, npc={n="Giver"}, how="quest", left="Plans: X", right=GRAY.."Quest from Giver, Town  ·  Questie|r" } } end
+  local dg
+  for _,g in ipairs(FA.SearchAll("filigreed")) do if g.key=="drops" then dg=g end end
+  local by={} for _,r in ipairs(dg.rows) do by[r.id]=r.right end
+  assert(by[1]==GRAY.."Bloodmage Thalnos, Scarlet Monastery  ·  Questie|r", "long row: "..by[1])
+  assert(by[3]==GRAY.."Fel Steed, Shadowfang Keep  ·  Questie|r", "short row the same way: "..by[3])
+  assert(by[4]==GRAY.."Drops from 23 kinds of mobs  ·  Questie|r", "a count keeps its words: "..by[4])
+  assert(by[2]==GRAY.."Quest: Giver, Town  ·  Questie|r", "quest: "..by[2])
+  -- searching again (same rows) doesn't eat more words
+  for _,g in ipairs(FA.SearchAll("filigreed")) do if g.key=="drops" then dg=g end end
+  assert(dg.rows[1].right==GRAY.."Bloodmage Thalnos, Scarlet Monastery  ·  Questie|r", "again: same")
+  -- drawn: the whole name, nothing cut
+  local rows={}
+  for _,f in ipairs(frames) do
+    if type(rawget(f,"left"))=="table" and type(rawget(f,"right"))=="table" and rawget(f,"icon") and f._w==428 then rows[#rows+1]=f end
+  end
+  run("FOREVERARTISAN","find filigreed")
+  FA.ContactsSearch=oCS
+  local hit
+  for _,f in ipairs(rows) do if f._shown and rawget(f,"data") and f.data.id==1 then hit=f end end
+  assert(hit, "row shown")
+  local lw=rawget(hit.left,"_fw") or hit.left:GetStringWidth()
+  assert(lw>=#"Pattern: Filigreed Shadow Gown"*6, "the whole name shows: "..tostring(lw))
+  assert(hit.right._text==GRAY.."Bloodmage Thalnos, Scarlet Monastery|r", "tag dropped to fit: "..hit.right._text)
+  run("FOREVERARTISAN","find")
+  _G.ForeverArtisanPanel:Hide()
+  print("0.9.63 drops rows same wording ok")
+end
+-- 0.9.63: a search right after login or /reload reads Questie's recipe list now instead of waiting 12 s
+do
+  local FA=ForeverArtisan
+  local oG, oL, oT = rawget(_G,"GetLibQuestieDB"), rawget(_G,"LibQuestieDB"), C_Timer
+  local items={ [5]={ name="Recipe: Test Stew", class=9 } }
+  local lib={ contractVersion=7,
+    Npc={ name=function() end, friendlyToFaction=function() end, spawns=function() end },
+    Item={ GetAllIds=function() return {5} end, class=function(id) return items[id] and items[id].class end,
+      name=function(id) return items[id] and items[id].name end, vendors=function() end, npcDrops=function() end },
+    Support={ Get=function() return { private={ areaIdToUiMapId="return {}" } } end } }
+  LibQuestieDB=nil; GetLibQuestieDB=function() return lib end
+  -- saved from an earlier session: ready the moment you search
+  FA.QDB.Reset()
+  ForeverArtisanSettings.questieRecipes={ version=FA.QDB.Version(), contract=7, index={["Recipe: Test Stew"]=5}, mats={}, vendors={} }
+  assert(FA.QDB.IndexState()=="none", "not read yet (the 12 s wait)")
+  FA.SearchAll("stew")
+  assert(FA.QDB.IndexState()=="ready", "a search reads the saved list")
+  -- first time after a Questie update: reads in the background, then the search redraws
+  local queue={}
+  C_Timer={ After=function(_, fn) queue[#queue+1]=fn end }
+  FA.QDB.Reset()
+  local redraws=0
+  local oRS=FA.RefreshSearch; FA.RefreshSearch=function() redraws=redraws+1 end
+  FA.SearchAll("stew")
+  assert(FA.QDB.IndexState()=="ready" or FA.QDB.IndexState()=="building", "started")
+  while #queue>0 do local fn=table.remove(queue,1); fn() end
+  assert(FA.QDB.IndexState()=="ready", "done")
+  assert(redraws>=1, "the search redrew when it was done")
+  FA.RefreshSearch=oRS
+  -- Questie off: nothing read
+  C_Timer=oT
+  ForeverArtisanContactsDB.settings.questieOff=true; FA.QDB.Reset()
+  FA.SearchAll("stew")
+  assert(FA.QDB.IndexState()=="none", "Questie off: not read")
+  ForeverArtisanContactsDB.settings.questieOff=nil
+  GetLibQuestieDB, LibQuestieDB = oG, oL; FA.QDB.Reset()
+  print("0.9.63 search reads Questie at once ok")
+end
 print("SUITE OK")

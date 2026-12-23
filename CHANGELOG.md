@@ -1,5 +1,15 @@
 # ForeverArtisan changelog
 
+## 0.9.63 (2026-12-23)
+- Changed: FA connects to Questie's database the new way QuestieDB 1.1.16 added, and still the old way for older versions. When Questie retires the old way, trainers, vendors, recipe sources and herb and ore spots from Questie keep working, with no "update this addon" message.
+- Improved: recipes and materials that drop inside a dungeon now say which dungeon (for example "Drops from: Pusillin, Dire Maul"), and the waypoint takes you to its entrance. Vendors inside a dungeon, like Lokhtos Darkbargainer in Blackrock Depths, get the same. Needs Questie.
+- Fixed: when Questie moves NPCs while you play (the Darkmoon Faire between Mulgore and Elwynn), places and waypoints from Questie follow right away instead of after a /reload. Needs QuestieDB 1.1.16 or newer.
+- Fixed: a module turned off for one character in the game's AddOns list showed as on with "Reload to apply" on the Modules tab, and a reload changed nothing. It now shows as off.
+- Fixed: in the /fa search, recipes that only drop or come from a quest were listed under "Vendors". They now have their own heading, "Drops and quest rewards".
+- Fixed: long /fa search rows no longer cut the name and the source mid-word. The short tags at the end ("Questie", "today") make room first, and hovering the row still shows everything.
+- Changed: rows under "Drops and quest rewards" say where without repeating the heading: "Grizzle, Blackrock Depths" instead of "Drops from Grizzle, Blackrock Depths", and "Quest: ..." for quest rewards.
+- Fixed: a /fa search in the first seconds after login or /reload showed nothing from Questie. It now reads Questie's list right away. The first time after a Questie update it says "Questie's vendors and drops are still loading..." and fills in when ready.
+
 ## 0.9.62 (2026-12-14)
 - Changed: when a leveling plan could use recipes from a trainer whose list you haven't opened, the note now says what to do and what you get: "Open Basil Frye's list (Undercity) once to add 18 more recipes to this plan." With no trainer known yet, it names the profession: "Open a Blacksmithing trainer's list once (no need to learn anything) to add 18 more recipes to this plan."
 - Fixed: a specialist trainer could be named as your trainer for the next rank. At Blacksmithing 75/75, FA sent you to Okothos Ironrager <Armorsmith> for Journeyman, and he doesn't teach it. Specialists (Armorsmith, Weaponsmith, the Master Axe, Hammer and Swordsmiths, Dragonscale, Elemental and Tribal Leatherworkers, Gnome and Goblin Engineering, Shadoweave, Mooncloth and Spellfire Tailors) are skipped for ranks now, in every profession, unless their trainer list shows that rank. That covers the main tab, the Progress tab's Train line and the goals window.
