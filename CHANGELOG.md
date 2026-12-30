@@ -1,5 +1,9 @@
 # ForeverArtisan changelog
 
+## 0.9.64 (2026-12-30)
+- Fixed: gear saved in one of your equipment sets no longer says "Worth more disenchanted" or "Worth more sold". It says "Keep: in your Heal set" (or "in your Heal and Shadow sets") instead. The Disenchant and "Sold as it is" lines still show.
+- Fixed: a vendor price for a stack read as the price of one. Enriched Manna Biscuits, sold 5 for 60s, showed "60s". Trade Contacts now says "60s for 5" in tooltips, /fa search and the contacts list. Shopping lists already used the price of one.
+
 ## 0.9.63 (2026-12-23)
 - Changed: FA connects to Questie's database the new way QuestieDB 1.1.16 added, and still the old way for older versions. When Questie retires the old way, trainers, vendors, recipe sources and herb and ore spots from Questie keep working, with no "update this addon" message.
 - Improved: recipes and materials that drop inside a dungeon now say which dungeon (for example "Drops from: Pusillin, Dire Maul"), and the waypoint takes you to its entrance. Vendors inside a dungeon, like Lokhtos Darkbargainer in Blackrock Depths, get the same. Needs Questie.

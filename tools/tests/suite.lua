@@ -6851,4 +6851,63 @@ do
   GetLibQuestieDB, LibQuestieDB = oG, oL; FA.QDB.Reset()
   print("0.9.63 search reads Questie at once ok")
 end
+-- 0.9.64: an item saved in an equipment set says "Keep: in your X set" in place of the disenchant verdict
+do
+  local FA=ForeverArtisan
+  local oldGI, oldAH, oldES = GetItemInfo, FA.AHPrice, rawget(_G,"C_EquipmentSet")
+  GetItemInfo=function(item)
+    local id=type(item)=="number" and item or tonumber(tostring(item):match("item:(%d+)") or item)
+    if id==9001 then return "Test Vest",nil,2,20,15,"Armor","Cloth",1,"INVTYPE_CHEST",134400,40,4 end
+    return oldGI(item)
+  end
+  local PR={[10940]=100,[10938]=300}
+  FA.AHPrice=function(id) return PR[id] end
+  PR[9001]=math.floor(FA.DisenchantValue(9001)/3) -- disenchanting wins
+  local sets={}
+  C_EquipmentSet={ GetEquipmentSetIDs=function() local t={} for i in ipairs(sets) do t[#t+1]=i end return t end,
+    GetItemIDs=function(i) return sets[i].ids end, GetEquipmentSetInfo=function(i) return sets[i].name end }
+  local function tip()
+    local lines={} local tt={AddLine=function(_,a) lines[#lines+1]=a end, AddDoubleLine=function(_,a,b) lines[#lines+1]=a.." = "..b end}
+    FA.DisenchantTipLines(tt, 9001) return table.concat(lines,"\n") end
+  -- no sets: the usual verdict
+  local t=tip()
+  assert(t:find("Worth more disenchanted") and not t:find("Keep:"), "no set: verdict: "..t)
+  -- in a set that doesn't hold it: still the verdict
+  sets[1]={ name="Shadow", ids={ [1]=-1, [5]=1234 } }
+  assert(tip():find("Worth more disenchanted"), "other items only: verdict")
+  -- in one set: keep line, no verdict; the Disenchant and Sold lines stay
+  sets[1].ids[5]=9001
+  t=tip()
+  assert(t:find("Keep: in your Shadow set",1,true), "one set: "..t)
+  assert(not t:find("Worth more") and not t:find("About even"), "no verdict with a keep line: "..t)
+  assert(t:find("Disenchant") and t:find("Sold as it is"), "the math stays: "..t)
+  -- two sets, three sets
+  sets[2]={ name="Heal", ids={ [5]=9001 } }
+  assert(tip():find("Keep: in your Shadow and Heal sets",1,true), "two sets")
+  sets[3]={ name="Fishing", ids={ [5]=9001 } }
+  assert(tip():find("Keep: in 3 of your sets (Shadow, Heal, Fishing)",1,true), "three sets")
+  -- the game without the equipment manager: the usual verdict, no error
+  C_EquipmentSet=nil
+  assert(tip():find("Worth more disenchanted"), "no API: verdict")
+  C_EquipmentSet=oldES; GetItemInfo=oldGI; FA.AHPrice=oldAH
+  print("0.9.64 gear set keep line ok")
+end
+-- 0.9.64: a vendor's stack price says how many it's for ("60s for 5"), everywhere a Trade Contacts price shows
+do
+  local cns=loadedFrames["ForeverArtisan_Contacts"].ns
+  local oC=rawget(_G,"GetCoinTextureString"); GetCoinTextureString=nil
+  assert(cns.Money({ p=6000, stack=5 })=="60s for 5", "stack: "..cns.Money({ p=6000, stack=5 }))
+  assert(cns.Money({ p=6000 })=="60s", "single: "..cns.Money({ p=6000 }))
+  assert(cns.Money({ p=6000, stack=1 })=="60s", "stack of 1: no 'for'")
+  assert(cns.Money({ p=12345, stack=20 })=="1g 23s 45c for 20", "g s c: "..cns.Money({ p=12345, stack=20 }))
+  assert(cns.Money({ cur="30 Merchant's Favor", stack=5 })=="30 Merchant's Favor for 5", "currency stack")
+  assert(cns.Money({ p=0, stack=5 })=="free", "free stays free")
+  assert(cns.Money({})=="?", "no price")
+  GetCoinTextureString=function(c) return "<"..c..">" end
+  assert(cns.Money({ p=6000, stack=5 })=="<6000> for 5", "coin icons: "..cns.Money({ p=6000, stack=5 }))
+  local d=cns.DetailText({ n="Quartermaster", z="Eastern Plaguelands", x=81.6, y=58.4, age=0 }, { n="Enriched Manna Biscuit", p=6000, stack=5 })
+  assert(d:find("Enriched Manna Biscuit  <6000> for 5",1,true), "detail text: "..d)
+  GetCoinTextureString=oC
+  print("0.9.64 vendor stack price ok")
+end
 print("SUITE OK")

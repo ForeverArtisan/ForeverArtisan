@@ -314,6 +314,36 @@ end
 
 local KIND_WORDS = { dust = "dust", essence = "essence", shard = "shard", crystal = "crystal", other = "other" }
 
+-- the equipment sets an item is saved in, in the game's order (0.9.64). An item you wear in a set is
+-- in use: "Worth more disenchanted" on it is the wrong advice (Kerry, Dec 26-29: Conqueror's Pendant,
+-- Gallowsbough, Bloodmaster's Ring). Matched by item id, so a second copy in your bags counts too.
+function FA.ItemSetNames(item)
+  local id = itemIdOf(item)
+  local ES = C_EquipmentSet
+  if not (id and ES and ES.GetEquipmentSetIDs and ES.GetItemIDs) then return nil end
+  local names
+  local ok, setIDs = pcall(ES.GetEquipmentSetIDs)
+  for _, setID in ipairs(ok and type(setIDs) == "table" and setIDs or {}) do
+    local ok2, ids = pcall(ES.GetItemIDs, setID)
+    for _, sid in pairs(ok2 and type(ids) == "table" and ids or {}) do
+      if sid == id then
+        local name = ES.GetEquipmentSetInfo and ES.GetEquipmentSetInfo(setID)
+        if name and name ~= "" then names = names or {}; names[#names + 1] = name end
+        break
+      end
+    end
+  end
+  return names
+end
+
+-- "Keep: in your Heal set" / "in your Heal and Shadow sets" / "in 3 of your sets (A, B, C)"
+function FA.SetKeepWords(names)
+  if not names or #names == 0 then return nil end
+  if #names == 1 then return "Keep: in your " .. names[1] .. " set" end
+  if #names == 2 then return "Keep: in your " .. names[1] .. " and " .. names[2] .. " sets" end
+  return "Keep: in " .. #names .. " of your sets (" .. table.concat(names, ", ") .. ")"
+end
+
 function FA.DisenchantTipLines(tt, item)
   local value, missing, res = FA.DisenchantValue(item)
   if not res then return false end
@@ -348,7 +378,10 @@ function FA.DisenchantTipLines(tt, item)
     local sale, words = FA.DisenchantSale(item, FA.TooltipBound(tt, item))
     tt:AddDoubleLine("  Sold as it is", sale > 0 and (money(sale) .. GRAY .. " (" .. words .. ")|r") or (GRAY .. words .. "|r"),
       0.8, 0.8, 0.8, 0.8, 0.8, 0.8)
-    if priced and sale > 0 then
+    local keep = FA.SetKeepWords(FA.ItemSetNames(item))
+    if keep then
+      tt:AddLine("  " .. GOLD .. keep .. "|r", 1, 1, 1, true)
+    elseif priced and sale > 0 then
       if value > sale * 1.1 then
         tt:AddLine("  " .. GREEN .. "Worth more disenchanted (" .. money(value - sale) .. " more than selling it)|r", 1, 1, 1, true)
       elseif sale > value * 1.1 then

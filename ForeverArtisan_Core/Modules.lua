@@ -1904,6 +1904,7 @@ NEWS = {
   { "0.9.61", "Leveling plans show one row when two recipes take turns, remember the skill you typed, and send beginners to a trainer who teaches the basics. The goals window counts your bags (bank noted), keeps following your plan and names your next trainer. Fishing: gold an hour per spot, and a warning when fish keep getting away." },
   { "0.9.62", "Your next rank's trainer is the right one: specialists like Armorsmiths and Shadoweave Tailors are skipped, and the trainer lists you open count in every profession. Plans that could use more trainer recipes say whose list to open and how many recipes it adds." },
   { "0.9.63", "With Questie, recipes that drop in a dungeon say which one, with a Waypoint to its entrance, and search shows Questie's vendors and drops right after you log in. Search puts drops and quest rewards under their own heading and keeps long rows readable. The Modules tab shows a module as off when it's turned off for that character." },
+  { "0.9.64", "Gear saved in one of your equipment sets says \"Keep\" instead of \"Worth more disenchanted\". Vendor prices for a stack say how many they're for, like \"60s for 5\"." },
 }
 
 local function verNum(v)

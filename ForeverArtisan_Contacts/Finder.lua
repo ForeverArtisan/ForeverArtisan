@@ -202,7 +202,7 @@ function ns.Contacts() Ensure(); return npcs end
 
 ---------------------------------------------------------------- helpers
 
-local function money(it)
+local function price(it)
   -- a currency price (Merchant's Favor): that, with any gold on top
   if it.cur then
     if it.p and it.p > 0 then
@@ -214,8 +214,14 @@ local function money(it)
   if it.p and it.p > 0 then
     if GetCoinTextureString then return GetCoinTextureString(it.p) end
     local g, s, c = math.floor(it.p / 10000), math.floor(it.p / 100) % 100, it.p % 100
-    return (g > 0 and g .. "g " or "") .. (s > 0 and s .. "s " or "") .. (c > 0 and c .. "c" or "")
+    return (((g > 0 and g .. "g " or "") .. (s > 0 and s .. "s " or "") .. (c > 0 and c .. "c" or "")):gsub(" $", ""))
   end
+end
+-- a vendor sells some things only in stacks: the price is for the stack, so say so ("60s for 5"),
+-- or it reads as 60s each (0.9.64, Kerry Dec 26: Enriched Manna Biscuit, 5 for 60s)
+local function money(it)
+  local m = price(it)
+  if m then return (it.stack and it.stack > 1) and (m .. " for " .. it.stack) or m end
   if it.p == 0 then return "free" end
   return "?"
 end
